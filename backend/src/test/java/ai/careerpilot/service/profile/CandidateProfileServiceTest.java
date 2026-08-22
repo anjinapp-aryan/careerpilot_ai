@@ -5,6 +5,7 @@ import ai.careerpilot.api.dto.CandidateProfileDto;
 import ai.careerpilot.domain.CandidateProfile;
 import ai.careerpilot.domain.CandidateProfileVersion;
 import ai.careerpilot.domain.Resume;
+import ai.careerpilot.jobdiscovery.TechnologyTaxonomy.TechnologyDomain;
 import ai.careerpilot.repo.CandidateProfileRepository;
 import ai.careerpilot.repo.CandidateProfileVersionRepository;
 import ai.careerpilot.repo.ResumeRepository;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -46,7 +48,8 @@ class CandidateProfileServiceTest {
         preferences = mock(CandidatePreferencesService.class);
         extractor = mock(CandidateProfileExtractor.class);
         metrics = new CandidateProfileMetrics();
-        service = new CandidateProfileService(profiles, versions, resumes, preferences, extractor, metrics);
+        // Default: Phase 2 flag OFF, matching every pre-Phase-2 test's expectation of unchanged behavior.
+        service = service(false);
 
         when(preferences.get(any())).thenReturn(CandidatePreferencesDto.defaults());
         when(profiles.save(any())).thenAnswer(inv -> {
@@ -57,12 +60,21 @@ class CandidateProfileServiceTest {
         when(versions.save(any())).thenAnswer(inv -> inv.getArgument(0));
     }
 
+    private CandidateProfileService service(boolean aiExpertiseEnabled) {
+        return new CandidateProfileService(profiles, versions, resumes, preferences, extractor, metrics,
+                new AiExpertiseClassifier(), aiExpertiseEnabled);
+    }
+
     private ResumeIntelligence intelligence() {
+        return intelligence(List.of());
+    }
+
+    private ResumeIntelligence intelligence(List<AiEvidenceEntry> aiEvidence) {
         return new ResumeIntelligence(12, "Senior Java Developer", "Architect",
                 List.of("Java", "Spring Boot"), List.of("Solution Architect"),
                 List.of("Finance"), List.of("English"), "Summary.", BigDecimal.valueOf(0.9),
                 List.of("Kubernetes", "AWS"), List.of("AWS Certified Solutions Architect"),
-                List.of("Financial Services"), true, true, List.of("Engineering Manager"));
+                List.of("Financial Services"), true, true, List.of("Engineering Manager"), aiEvidence);
     }
 
     private Resume resume(UUID id) {
@@ -217,5 +229,152 @@ class CandidateProfileServiceTest {
 
         assertEquals("Principal Engineer", dto.targetRoles().get(0), "user-specified role ranks first");
         assertTrue(dto.targetRoles().contains("Solution Architect"), "AI-inferred role still included");
+    }
+
+    // ── Phase 2 — evidence-classified AI/Agentic expertise ──────────────────────────
+
+    private AiEvidenceEntry evidence(String tech, TechnologyDomain domain, String quote, AiEvidenceEntry.VerbSignal verb) {
+        return new AiEvidenceEntry(tech, domain, quote, verb);
+    }
+
+    private CandidateProfile regenerateAndCapture(CandidateProfileService svc, List<AiEvidenceEntry> aiEvidence) {
+        UUID resumeId = UUID.randomUUID();
+        when(resumes.findById(resumeId)).thenReturn(Optional.of(resume(resumeId)));
+        when(profiles.findByUserId(userId)).thenReturn(Optional.empty());
+        when(extractor.extract(anyString())).thenReturn(intelligence(aiEvidence));
+
+        svc.onResumeChanged(userId, resumeId, "RESUME_UPLOADED");
+
+        org.mockito.ArgumentCaptor<CandidateProfile> saved = org.mockito.ArgumentCaptor.forClass(CandidateProfile.class);
+        verify(profiles).save(saved.capture());
+        return saved.getValue();
+    }
+
+    @Test
+    void flagOffLeavesAiExpertiseFieldsNullEvenWithEvidencePresent() {
+        List<AiEvidenceEntry> ev = List.of(evidence("LangGraph", TechnologyDomain.AGENTIC_AI,
+                "Architected a production LangGraph platform", AiEvidenceEntry.VerbSignal.ARCHITECTED));
+        CandidateProfile saved = regenerateAndCapture(service(false), ev);
+        assertNull(saved.getAiExpertiseLevel());
+        assertNull(saved.getAgenticAiExpertiseLevel());
+        assertNull(saved.getAiEvidenceJson());
+    }
+
+    @Test
+    void mentionedOnlyRollsUpToFamiliarNotExpert() {
+        // Edge case 1: merely mentioning "AI" must not become EXPERT.
+        List<AiEvidenceEntry> ev = List.of(evidence("AI", TechnologyDomain.AI_ML,
+                "Skills: AI, Java, SQL", AiEvidenceEntry.VerbSignal.MENTIONED));
+        CandidateProfile saved = regenerateAndCapture(service(true), ev);
+        assertEquals(AiExpertiseLevel.FAMILIAR.name(), saved.getAiExpertiseLevel());
+    }
+
+    @Test
+    void usedOpenAiApiRollsUpToPractitionerAtMost() {
+        // Edge case 2.
+        List<AiEvidenceEntry> ev = List.of(evidence("OpenAI", TechnologyDomain.AI_ML,
+                "Used OpenAI API for text generation", AiEvidenceEntry.VerbSignal.USED));
+        CandidateProfile saved = regenerateAndCapture(service(true), ev);
+        assertEquals(AiExpertiseLevel.PRACTITIONER.name(), saved.getAiExpertiseLevel());
+    }
+
+    @Test
+    void builtProductionRagPipelineRollsUpToPractitioner() {
+        // Edge case 3.
+        List<AiEvidenceEntry> ev = List.of(evidence("RAG", TechnologyDomain.AGENTIC_AI,
+                "Built production RAG pipeline", AiEvidenceEntry.VerbSignal.BUILT));
+        CandidateProfile saved = regenerateAndCapture(service(true), ev);
+        assertEquals(AiExpertiseLevel.PRACTITIONER.name(), saved.getAgenticAiExpertiseLevel());
+    }
+
+    @Test
+    void builtMultiAgentLangGraphPlatformRollsUpToPractitioner() {
+        // Edge case 4.
+        List<AiEvidenceEntry> ev = List.of(evidence("LangGraph", TechnologyDomain.AGENTIC_AI,
+                "Built a multi-agent LangGraph platform", AiEvidenceEntry.VerbSignal.BUILT));
+        CandidateProfile saved = regenerateAndCapture(service(true), ev);
+        assertEquals(AiExpertiseLevel.PRACTITIONER.name(), saved.getAgenticAiExpertiseLevel());
+    }
+
+    @Test
+    void architectedProductionLangGraphMcpPlatformRollsUpToExpert() {
+        // Edge case 5.
+        List<AiEvidenceEntry> ev = List.of(
+                evidence("LangGraph", TechnologyDomain.AGENTIC_AI,
+                        "Architected production LangGraph/MCP platform", AiEvidenceEntry.VerbSignal.ARCHITECTED),
+                evidence("MCP", TechnologyDomain.AGENTIC_AI,
+                        "Architected production LangGraph/MCP platform", AiEvidenceEntry.VerbSignal.ARCHITECTED));
+        CandidateProfile saved = regenerateAndCapture(service(true), ev);
+        assertEquals(AiExpertiseLevel.EXPERT.name(), saved.getAgenticAiExpertiseLevel());
+    }
+
+    @Test
+    void strongAiMlEvidenceWithNoAgenticEvidenceLeavesAgenticLevelNone() {
+        // Edge case 6.
+        List<AiEvidenceEntry> ev = List.of(evidence("LLM", TechnologyDomain.AI_ML,
+                "Architected a production LLM inference platform", AiEvidenceEntry.VerbSignal.ARCHITECTED));
+        CandidateProfile saved = regenerateAndCapture(service(true), ev);
+        assertEquals(AiExpertiseLevel.EXPERT.name(), saved.getAiExpertiseLevel());
+        assertEquals(AiExpertiseLevel.NONE.name(), saved.getAgenticAiExpertiseLevel());
+    }
+
+    @Test
+    void strongAgenticEvidenceWithNoAiMlEvidenceLeavesAiLevelReflectingOnlyAiMlEvidence() {
+        // Edge case 7 — AI level must reflect ONLY actual AI_ML evidence, never borrow from Agentic.
+        List<AiEvidenceEntry> ev = List.of(evidence("LangGraph", TechnologyDomain.AGENTIC_AI,
+                "Architected a production LangGraph platform", AiEvidenceEntry.VerbSignal.ARCHITECTED));
+        CandidateProfile saved = regenerateAndCapture(service(true), ev);
+        assertEquals(AiExpertiseLevel.NONE.name(), saved.getAiExpertiseLevel());
+        assertEquals(AiExpertiseLevel.EXPERT.name(), saved.getAgenticAiExpertiseLevel());
+    }
+
+    @Test
+    void multipleEvidenceEntriesRollUpToDeterministicMax() {
+        // Edge case 8.
+        List<AiEvidenceEntry> ev = List.of(
+                evidence("AI", TechnologyDomain.AI_ML, "Skills: AI", AiEvidenceEntry.VerbSignal.MENTIONED),
+                evidence("ML", TechnologyDomain.AI_ML, "Used ML libraries", AiEvidenceEntry.VerbSignal.USED),
+                evidence("LLM", TechnologyDomain.AI_ML, "Architected an LLM platform", AiEvidenceEntry.VerbSignal.ARCHITECTED));
+        CandidateProfile saved = regenerateAndCapture(service(true), ev);
+        assertEquals(AiExpertiseLevel.EXPERT.name(), saved.getAiExpertiseLevel(), "max across entries must win");
+    }
+
+    @Test
+    void invalidEvidenceNeverAccidentallyProducesExpert() {
+        // Edge case 9 — malformed entries (blank/null quote) are silently excluded from the rollup.
+        List<AiEvidenceEntry> ev = new ArrayList<>();
+        ev.add(evidence("LangGraph", TechnologyDomain.AGENTIC_AI, "", AiEvidenceEntry.VerbSignal.ARCHITECTED));
+        ev.add(null);
+        CandidateProfile saved = regenerateAndCapture(service(true), ev);
+        assertEquals(AiExpertiseLevel.NONE.name(), saved.getAgenticAiExpertiseLevel());
+    }
+
+    @Test
+    void noEvidenceAtAllProducesNoneForBothLevels() {
+        CandidateProfile saved = regenerateAndCapture(service(true), List.of());
+        assertEquals(AiExpertiseLevel.NONE.name(), saved.getAiExpertiseLevel());
+        assertEquals(AiExpertiseLevel.NONE.name(), saved.getAgenticAiExpertiseLevel());
+    }
+
+    @Test
+    void evidenceJsonPersistsAndRoundTripsThroughPreferencesOnlyRemerge() {
+        // Persistence mapping + migration-compatibility check: the JSON written on a resume
+        // regeneration must reconstruct correctly on a subsequent no-LLM preferences-only remerge.
+        List<AiEvidenceEntry> ev = List.of(evidence("RAG", TechnologyDomain.AGENTIC_AI,
+                "Built production RAG pipeline", AiEvidenceEntry.VerbSignal.BUILT));
+        CandidateProfile saved = regenerateAndCapture(service(true), ev);
+        assertNotNull(saved.getAiEvidenceJson());
+
+        when(profiles.findByUserId(userId)).thenReturn(Optional.of(saved));
+        CandidateProfileService svc = service(true);
+        svc.onPreferencesChanged(userId);
+
+        org.mockito.ArgumentCaptor<CandidateProfile> reSaved = org.mockito.ArgumentCaptor.forClass(CandidateProfile.class);
+        verify(profiles, times(2)).save(reSaved.capture());
+        assertEquals(AiExpertiseLevel.PRACTITIONER.name(), reSaved.getValue().getAgenticAiExpertiseLevel(),
+                "re-derived from the round-tripped evidence JSON, without a second LLM call");
+        // Exactly one LLM call total — from the initial resume regeneration. The preferences-only
+        // remerge that follows must not trigger a second one.
+        verify(extractor, times(1)).extract(anyString());
     }
 }

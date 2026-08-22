@@ -92,13 +92,62 @@ class JobScoringTest {
 
     @Test
     void countryInferenceResolvesCommonCitiesAndCountries() {
-        JobNormalizer normalizer = new JobNormalizer(scoring, new JobEnricher(taxonomy, new VisaSignalClassifier(), false), true);
+        JobNormalizer normalizer = new JobNormalizer(scoring, new JobEnricher(taxonomy, new VisaSignalClassifier(), false), true,
+                new StructuredSkillExtractor(scoring, new TechnologyTaxonomy()), new JobIntelligenceClassifier(),
+                new SourceQualityClassifier());
         assertEquals("Germany", normalizer.inferCountry("Frankfurt"));
         assertEquals("Canada", normalizer.inferCountry("Toronto, Canada"));
         assertEquals("India", normalizer.inferCountry("Bengaluru"));
         assertEquals("United Kingdom", normalizer.inferCountry("Leeds, England"));
         // Unknown location stays null → handled as "international/global", never mislabeled.
         assertNull(normalizer.inferCountry("Worldwide"));
+    }
+
+    // ── Phase 3 — structuredSkillsJson wiring through JobNormalizer ─────────────────
+
+    @Test
+    void toJobPopulatesStructuredSkillsJsonWhenTechnologiesArePresent() {
+        JobNormalizer normalizer = new JobNormalizer(scoring, new JobEnricher(taxonomy, new VisaSignalClassifier(), false), true,
+                new StructuredSkillExtractor(scoring, new TechnologyTaxonomy()), new JobIntelligenceClassifier(),
+                new SourceQualityClassifier());
+        ai.careerpilot.jobdiscovery.provider.RawJob raw = new ai.careerpilot.jobdiscovery.provider.RawJob(
+                "ext-1", "Senior Agentic AI Engineer", "Acme", "Remote", null, null, true,
+                null, null, null, "Built a multi-agent LangGraph platform using MCP.", List.of(), null, null);
+
+        ai.careerpilot.domain.Job job = normalizer.toJob(raw, "test-source");
+
+        assertNotNull(job.getStructuredSkillsJson(), "structuredSkillsJson must be populated when technologies match");
+        assertTrue(job.getStructuredSkillsJson().contains("LangGraph"));
+        assertTrue(job.getStructuredSkillsJson().contains("AGENTIC_AI"));
+        // The existing flat CSV skills field is unaffected by Phase 3 — still populated as before.
+        assertNotNull(job.getSkills());
+    }
+
+    @Test
+    void toJobLeavesStructuredSkillsJsonNullWhenNothingMatches() {
+        JobNormalizer normalizer = new JobNormalizer(scoring, new JobEnricher(taxonomy, new VisaSignalClassifier(), false), true,
+                new StructuredSkillExtractor(scoring, new TechnologyTaxonomy()), new JobIntelligenceClassifier(),
+                new SourceQualityClassifier());
+        ai.careerpilot.jobdiscovery.provider.RawJob raw = new ai.careerpilot.jobdiscovery.provider.RawJob(
+                "ext-2", "Retail Store Manager", "Acme", "Remote", null, null, true,
+                null, null, null, "Customer service and inventory management.", List.of(), null, null);
+
+        ai.careerpilot.domain.Job job = normalizer.toJob(raw, "test-source");
+
+        assertNull(job.getStructuredSkillsJson(), "null (not \"[]\") when nothing matches");
+    }
+
+    @Test
+    void toJobPersistsSourceQualityFromTheProviderName() {
+        JobNormalizer normalizer = new JobNormalizer(scoring, new JobEnricher(taxonomy, new VisaSignalClassifier(), false), true,
+                new StructuredSkillExtractor(scoring, new TechnologyTaxonomy()), new JobIntelligenceClassifier(),
+                new SourceQualityClassifier());
+        ai.careerpilot.jobdiscovery.provider.RawJob raw = new ai.careerpilot.jobdiscovery.provider.RawJob(
+                "ext-3", "Senior Java Engineer", "Acme", "Remote", null, null, true,
+                null, null, null, "Java Spring Boot.", List.of(), null, null);
+
+        ai.careerpilot.domain.Job job = normalizer.toJob(raw, "greenhouse");
+        assertEquals("DIRECT_ATS", job.getSourceQuality());
     }
 
     @Test
@@ -112,5 +161,62 @@ class JobScoringTest {
         assertEquals(r.breakdown().skills(), boosted.skills());
         assertEquals(r.breakdown().role(), boosted.role());
         assertEquals(r.breakdown().experience(), boosted.experience());
+    }
+
+    // ── Phase 1 — extractSkills boundary-matching fix ───────────────────────────────
+
+    @Test
+    void extractSkillsNoLongerFalsePositivesGoInsideGoogle() {
+        // Pre-fix bug: raw substring matching let "go" fire inside "Google Cloud Platform".
+        List<String> matched = scoring.extractSkills("Google Cloud Platform engineer, GCP and Azure experience");
+        assertFalse(matched.contains("go"), "\"go\" must not match inside \"Google\"");
+        assertTrue(matched.contains("gcp"));
+        assertTrue(matched.contains("azure"));
+    }
+
+    @Test
+    void extractSkillsNoLongerFalsePositivesCiInsideOrdinaryWords() {
+        // Pre-fix bug: raw substring matching let "ci" fire inside "efficient"/"specific"/"social".
+        List<String> matched = scoring.extractSkills("Efficient, specific, social media coordination role");
+        assertFalse(matched.contains("ci"), "\"ci\" must not match inside \"efficient\"/\"specific\"/\"social\"");
+    }
+
+    @Test
+    void extractSkillsStillMatchesLegitimateShortTokensAtWordBoundaries() {
+        List<String> matched = scoring.extractSkills("Go (Golang) backend engineer, CI/CD pipeline ownership");
+        assertTrue(matched.contains("go"), "standalone \"Go\" must still match");
+        assertTrue(matched.contains("golang"));
+        assertTrue(matched.contains("ci"), "\"CI\" inside \"CI/CD\" must still match — '/' is a real boundary");
+        assertTrue(matched.contains("cd"));
+    }
+
+    @Test
+    void extractSkillsMatchesNewAiAgenticPhraseVocabulary() {
+        List<String> matched = scoring.extractSkills(
+                "Built a Generative AI platform using LangGraph, Model Context Protocol tool calling, "
+                        + "and a pgvector-backed vector database for RAG.");
+        assertTrue(matched.contains("generative ai"));
+        assertTrue(matched.contains("langgraph"));
+        assertTrue(matched.contains("model context protocol"));
+        assertTrue(matched.contains("tool calling"));
+        assertTrue(matched.contains("pgvector"));
+        assertTrue(matched.contains("vector database"));
+        // Bare short acronyms are deliberately absent from SKILL_VOCABULARY (Phase 1 scope).
+        assertFalse(JobScoring.SKILL_VOCABULARY.contains("ai"));
+        assertFalse(JobScoring.SKILL_VOCABULARY.contains("rag"));
+        assertFalse(JobScoring.SKILL_VOCABULARY.contains("mcp"));
+        assertFalse(JobScoring.SKILL_VOCABULARY.contains("llm"));
+    }
+
+    @Test
+    void extractSkillsPreservesAllExistingLegitimateMatchesOnARichJobDescription() {
+        List<String> matched = scoring.extractSkills(
+                "Senior Java engineer: Spring Boot, Kubernetes, Docker, AWS, Kafka, PostgreSQL, "
+                        + "GraphQL, microservices, Jenkins, Git, Agile/Scrum, system design, leadership.");
+        for (String expected : List.of("java", "spring boot", "kubernetes", "docker", "aws", "kafka",
+                "postgresql", "graphql", "microservices", "jenkins", "git", "agile", "scrum",
+                "system design", "leadership")) {
+            assertTrue(matched.contains(expected), "expected legitimate match for: " + expected);
+        }
     }
 }

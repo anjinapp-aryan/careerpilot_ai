@@ -77,7 +77,10 @@ class JobMatchingCacheTest {
                 new ai.careerpilot.intelligence.ProductionIntelligenceBooster(false),
                 mock(ai.careerpilot.intelligence.ProductionIntelligenceService.class),
                 new InternationalEligibilityFilter(new SeniorityLevelClassifier(taxonomy), new InternationalRoleTaxonomy(taxonomy), false, false),
-                false, 0, 0, false, false, false, 0, false);   // strict gate off so the seeded job always persists
+                new AiAlignmentBooster(false), mock(ai.careerpilot.repo.CandidateProfileRepository.class),
+                mock(ai.careerpilot.repo.JobDuplicateRepository.class),
+                new SourceQualityBooster(new SourceQualityClassifier(), false),
+                false, 0, 0, false, false, false, 0, false, false);   // strict gate off so the seeded job always persists
     }
 
     @Test

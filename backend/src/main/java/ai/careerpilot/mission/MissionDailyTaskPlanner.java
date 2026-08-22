@@ -12,12 +12,17 @@ import java.util.List;
  * planning logic (dependency-aware sequencing, effort estimation, etc.) instead of
  * {@link MissionAwareDailyBriefService}'s current plain "all ACTIVE actions" assembly.
  *
- * <p>{@link MissionAwareDailyBriefService} resolves this via {@code ObjectProvider<WorkflowPlanner>}
+ * <p>{@link MissionAwareDailyBriefService} resolves this via {@code ObjectProvider<MissionDailyTaskPlanner>}
  * — when no bean exists (true today), {@code getIfAvailable()} returns {@code null} and the
  * service falls back to its existing manual assembly unchanged. Adding a real implementation
  * later requires zero changes to {@link MissionAwareDailyBriefService} itself.
+ *
+ * <p>Named {@code MissionDailyTaskPlanner} (not {@code WorkflowPlanner}) to avoid colliding, in
+ * name only, with the unrelated {@code ai.careerpilot.workflowplanner.WorkflowPlanner} (Phase 8) —
+ * the two were never the same type, but shared a bare name across packages, which was confusing to
+ * grep/read. No behavior change.
  */
-public interface WorkflowPlanner {
+public interface MissionDailyTaskPlanner {
 
     /** Returns the ordered list of task titles for "today" given a mission and its open/closed actions. */
     List<String> planTodaysTasks(CareerMission mission, List<CareerGoal> actions);

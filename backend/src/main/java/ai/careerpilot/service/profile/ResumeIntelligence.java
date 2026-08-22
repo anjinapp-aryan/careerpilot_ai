@@ -24,11 +24,18 @@ public record ResumeIntelligence(
         List<String> industries,
         Boolean leadershipExperience,
         Boolean cloudExpertise,
-        List<String> careerGoals) {
+        List<String> careerGoals,
+        /**
+         * Phase 2 — raw, resume-grounded AI/Agentic-AI evidence extracted by the LLM. Always an
+         * empty list when {@code candidate.ai-expertise.enabled} is off (the prompt never asks
+         * for it, so the model never returns it). Never an expertise level itself — {@link
+         * AiExpertiseClassifier} derives that deterministically from this list.
+         */
+        List<AiEvidenceEntry> aiEvidence) {
 
     /** Empty/unknown intelligence — used as a safe fallback, never persisted as a "success". */
     public static ResumeIntelligence empty() {
         return new ResumeIntelligence(null, null, null, List.of(), List.of(), List.of(), List.of(),
-                null, BigDecimal.ZERO, List.of(), List.of(), List.of(), null, null, List.of());
+                null, BigDecimal.ZERO, List.of(), List.of(), List.of(), null, null, List.of(), List.of());
     }
 }

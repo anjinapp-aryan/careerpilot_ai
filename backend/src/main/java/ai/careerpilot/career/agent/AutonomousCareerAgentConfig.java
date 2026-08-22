@@ -2,7 +2,7 @@ package ai.careerpilot.career.agent;
 
 import ai.careerpilot.career.monitor.CareerMonitor;
 import ai.careerpilot.mission.MissionAwareDailyBriefService;
-import ai.careerpilot.mission.WorkflowPlanner;
+import ai.careerpilot.mission.MissionDailyTaskPlanner;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -20,7 +20,7 @@ import java.time.Duration;
  * is on. No {@code @Scheduled} bean exists here — nothing triggers {@link
  * AutonomousCareerAgent#runOnce} automatically; see the package javadoc.
  *
- * <p><b>Phase 7A</b> — {@link MissionAwareDailyBriefService} (Phase 6A) and {@link WorkflowPlanner}
+ * <p><b>Phase 7A</b> — {@link MissionAwareDailyBriefService} (Phase 6A) and {@link MissionDailyTaskPlanner}
  * (Phase 6A.1's extension point, reused rather than duplicated) are injected the same way:
  * {@link ObjectProvider}, so an absent bean never breaks context startup. {@code
  * career.mission.agent.enabled} (default {@code false}, its own flag, independent of {@code
@@ -66,7 +66,7 @@ public class AutonomousCareerAgentConfig {
             ObjectProvider<CareerMonitor> careerMonitorProvider, AgentPlanner planner, AgentTaskExecutor executor,
             TaskScheduler scheduler, AgentMemory memory, AgentMetrics metrics,
             ObjectProvider<MissionAwareDailyBriefService> missionBriefProvider,
-            ObjectProvider<WorkflowPlanner> workflowPlannerProvider,
+            ObjectProvider<MissionDailyTaskPlanner> workflowPlannerProvider,
             @Value("${career.agent.min-run-interval-hours:24}") long minRunIntervalHours,
             @Value("${career.mission.agent.enabled:false}") boolean missionAwareEnabled) {
         return new DefaultAutonomousCareerAgent(careerMonitorProvider, planner, executor, scheduler, memory, metrics,

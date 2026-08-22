@@ -13,6 +13,7 @@ import ai.careerpilot.service.CandidatePreferencesService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -52,6 +53,8 @@ public class CandidateProfileService {
     private final CandidatePreferencesService preferences;
     private final CandidateProfileExtractor extractor;
     private final CandidateProfileMetrics metrics;
+    private final AiExpertiseClassifier aiExpertiseClassifier;
+    private final boolean aiExpertiseEnabled;
     private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
 
     public CandidateProfileService(CandidateProfileRepository profiles,
@@ -59,13 +62,17 @@ public class CandidateProfileService {
                                    ResumeRepository resumes,
                                    CandidatePreferencesService preferences,
                                    CandidateProfileExtractor extractor,
-                                   CandidateProfileMetrics metrics) {
+                                   CandidateProfileMetrics metrics,
+                                   AiExpertiseClassifier aiExpertiseClassifier,
+                                   @Value("${candidate.ai-expertise.enabled:false}") boolean aiExpertiseEnabled) {
         this.profiles = profiles;
         this.versions = versions;
         this.resumes = resumes;
         this.preferences = preferences;
         this.extractor = extractor;
         this.metrics = metrics;
+        this.aiExpertiseClassifier = aiExpertiseClassifier;
+        this.aiExpertiseEnabled = aiExpertiseEnabled;
     }
 
     // ── Reads ───────────────────────────────────────────────────────────────────
@@ -228,6 +235,16 @@ public class CandidateProfileService {
         p.setCloudExpertise(ai.cloudExpertise());
         p.setCareerGoalsJson(JsonLists.toJson(ai.careerGoals()));
 
+        // Phase 2 — evidence-classified AI/Agentic expertise. Flag-gated: when off, these three
+        // fields are simply never written, so a flag-off deployment leaves them exactly as before
+        // (null on a new row, whatever they already were on an existing one).
+        if (aiExpertiseEnabled) {
+            AiExpertiseClassifier.Classification classification = aiExpertiseClassifier.classify(ai.aiEvidence());
+            p.setAiExpertiseLevel(classification.aiExpertiseLevel().name());
+            p.setAgenticAiExpertiseLevel(classification.agenticAiExpertiseLevel().name());
+            p.setAiEvidenceJson(AiEvidenceJson.toJson(ai.aiEvidence()));
+        }
+
         // target_roles is canonical: user-specified preferred roles first, then AI-inferred.
         p.setTargetRolesJson(JsonLists.toJson(union(prefs.preferredRolesOrEmpty(), ai.targetRoles())));
 
@@ -272,7 +289,8 @@ public class CandidateProfileService {
                 JsonLists.toList(p.getIndustriesJson()),
                 p.getLeadershipExperience(),
                 p.getCloudExpertise(),
-                JsonLists.toList(p.getCareerGoalsJson()));
+                JsonLists.toList(p.getCareerGoalsJson()),
+                AiEvidenceJson.toList(p.getAiEvidenceJson()));
     }
 
     private Resume latestResume(UUID userId) {

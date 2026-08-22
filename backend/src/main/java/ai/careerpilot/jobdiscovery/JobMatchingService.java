@@ -64,6 +64,10 @@ public class JobMatchingService {
     private final ai.careerpilot.intelligence.ProductionIntelligenceBooster productionBooster;
     private final ai.careerpilot.intelligence.ProductionIntelligenceService productionIntelligence;
     private final InternationalEligibilityFilter internationalEligibility;
+    private final AiAlignmentBooster aiAlignmentBooster;
+    private final ai.careerpilot.repo.CandidateProfileRepository candidateProfiles;
+    private final ai.careerpilot.repo.JobDuplicateRepository jobDuplicates;
+    private final SourceQualityBooster sourceQualityBooster;
     private final ObjectMapper mapper = new ObjectMapper();
 
     /** Full-spec Recommended gate: score >= minScore AND >= 1 role family AND >= 3 skill families. */
@@ -101,6 +105,16 @@ public class JobMatchingService {
      * only. See {@link PreferenceGate} for exactly which signals trigger a reject.
      */
     private final boolean hardPreferenceEnabled;
+    /**
+     * Phase 6 — excludes non-canonical duplicates (a job whose {@code job_duplicates} row has
+     * {@code canonical_job_id != job_id}) from the scored pool. Independent of {@code
+     * jobs.dedup.enabled} (which only governs whether {@code JobDuplicateDetectionService} ever
+     * writes rows) — both must be on for a duplicate to actually disappear from recommendations.
+     * A job with no {@code job_duplicates} row at all (not yet checked) is never excluded — this
+     * filter is fail-open, never fail-closed, matching the "false positives are worse than
+     * duplicates" safety requirement.
+     */
+    private final boolean dedupFilterEnabled;
 
     public JobMatchingService(CandidateSignalResolver signalResolver,
                               JobRepository jobs,
@@ -122,6 +136,10 @@ public class JobMatchingService {
                               ai.careerpilot.intelligence.ProductionIntelligenceBooster productionBooster,
                               ai.careerpilot.intelligence.ProductionIntelligenceService productionIntelligence,
                               InternationalEligibilityFilter internationalEligibility,
+                              AiAlignmentBooster aiAlignmentBooster,
+                              ai.careerpilot.repo.CandidateProfileRepository candidateProfiles,
+                              ai.careerpilot.repo.JobDuplicateRepository jobDuplicates,
+                              SourceQualityBooster sourceQualityBooster,
                               @Value("${jobs.recommendation.strict-gate-enabled:true}") boolean strictGateEnabled,
                               @Value("${jobs.recommendation.gate-min-score:70}") int gateMinScore,
                               @Value("${jobs.recommendation.gate-min-skills:3}") int gateMinSkillFamilies,
@@ -129,7 +147,8 @@ public class JobMatchingService {
                               @Value("${candidate.recommendation.audit-enabled:false}") boolean recommendationAuditEnabled,
                               @Value("${jobs.matching.use-enrichment:false}") boolean useEnrichment,
                               @Value("${jobs.matching.role-relevance-min:10}") int roleRelevanceMin,
-                              @Value("${jobs.matching.hard-preference-enabled:false}") boolean hardPreferenceEnabled) {
+                              @Value("${jobs.matching.hard-preference-enabled:false}") boolean hardPreferenceEnabled,
+                              @Value("${jobs.dedup.filter-enabled:false}") boolean dedupFilterEnabled) {
         this.signalResolver = signalResolver;
         this.jobs = jobs;
         this.recommendations = recommendations;
@@ -150,6 +169,10 @@ public class JobMatchingService {
         this.productionBooster = productionBooster;
         this.productionIntelligence = productionIntelligence;
         this.internationalEligibility = internationalEligibility;
+        this.aiAlignmentBooster = aiAlignmentBooster;
+        this.candidateProfiles = candidateProfiles;
+        this.jobDuplicates = jobDuplicates;
+        this.sourceQualityBooster = sourceQualityBooster;
         this.strictGateEnabled = strictGateEnabled;
         this.gateMinScore = gateMinScore;
         this.gateMinSkillFamilies = gateMinSkillFamilies;
@@ -158,6 +181,7 @@ public class JobMatchingService {
         this.useEnrichment = useEnrichment;
         this.roleRelevanceMin = roleRelevanceMin;
         this.hardPreferenceEnabled = hardPreferenceEnabled;
+        this.dedupFilterEnabled = dedupFilterEnabled;
     }
 
     /**
@@ -201,6 +225,11 @@ public class JobMatchingService {
         // the flag is off or no pool job is enriched → every effectiveSkills() falls back to the raw.
         Map<UUID, String> enrichedSkills = loadEnrichedSkills(pool);
 
+        // Phase 6 — canonical id per pool job that has been duplicate-checked (job_duplicates),
+        // one batch query for the whole pool. Empty when the filter is off or nothing is checked
+        // yet, so effectiveCanonicalId() below falls through to "not a duplicate" every time.
+        Map<UUID, UUID> canonicalIds = loadCanonicalIds(pool);
+
         // 1) Quality filtering: drop user-excluded roles (hard filter), then non-technical families
         //    (industry filter), then clearly role-irrelevant jobs (relevance pre-gate). 2) Score what
         //    survives. 3) Apply the full Recommended gate (score + role + skills). 4) Rank, keep top N.
@@ -211,6 +240,7 @@ public class JobMatchingService {
         // once root-caused.
         java.util.concurrent.atomic.AtomicInteger cRoleExcl = new java.util.concurrent.atomic.AtomicInteger();
         java.util.concurrent.atomic.AtomicInteger cIndustryExcl = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger cDuplicate = new java.util.concurrent.atomic.AtomicInteger();
         java.util.concurrent.atomic.AtomicInteger cHardPref = new java.util.concurrent.atomic.AtomicInteger();
         java.util.concurrent.atomic.AtomicInteger cRoleSim = new java.util.concurrent.atomic.AtomicInteger();
         java.util.concurrent.atomic.AtomicInteger cGate = new java.util.concurrent.atomic.AtomicInteger();
@@ -220,10 +250,16 @@ public class JobMatchingService {
         // Null when the booster is dark, so no snapshot is even built on a stock deployment.
         final ai.careerpilot.intelligence.ProductionOptimizationSnapshot productionSnapshot =
                 productionBooster.isActive() ? safeProductionSnapshot(userId) : null;
+        // Phase 5 — resolved ONCE for the whole pool, same reasoning as productionSnapshot above:
+        // a per-job profile lookup would be one extra query multiplied by the pool size. Null when
+        // the booster is dark, so a stock deployment never even queries CandidateProfile for this.
+        final ai.careerpilot.domain.CandidateProfile aiAlignmentProfile =
+                aiAlignmentBooster.isActive() ? candidateProfiles.findByUserId(userId).orElse(null) : null;
 
         List<Scored> scored = pool.stream()
                 .filter(j -> { boolean ok = !isRoleExcluded(j, excludedRoles); if (!ok) cRoleExcl.incrementAndGet(); return ok; })
                 .filter(j -> { boolean ok = !isIndustryExcluded(j, candidateFamily); if (!ok) cIndustryExcl.incrementAndGet(); return ok; })
+                .filter(j -> { boolean ok = !isNonCanonicalDuplicate(j, canonicalIds); if (!ok) cDuplicate.incrementAndGet(); return ok; })
                 .filter(internationalEligibility::isEligible)
                 .filter(j -> { boolean ok = !hardPreferenceEnabled || !preferenceGate.isHardRejected(j, prefs); if (!ok) cHardPref.incrementAndGet(); return ok; })
                 .filter(j -> {
@@ -232,13 +268,14 @@ public class JobMatchingService {
                     if (!ok) cRoleSim.incrementAndGet();
                     return ok;
                 })
-                .map(j -> new Scored(j, applyProductionIntelligenceBoost(productionSnapshot, j,
+                .map(j -> new Scored(j, applySourceQualityBoost(j, applyAiAlignmentBoost(aiAlignmentProfile, j,
+                        applyProductionIntelligenceBoost(productionSnapshot, j,
                         applyCareerMemoryBoost(userId, j, applyCompanyKnowledgeBoost(userId, j,
-                        applyLearningBoost(userId, j, scoring.scoreV2(j, effectiveSkills(j, enrichedSkills), ctx, prefs)))))))
+                        applyLearningBoost(userId, j, scoring.scoreV2(j, effectiveSkills(j, enrichedSkills), ctx, prefs)))))))))
                 .filter(s -> { boolean ok = passesGate(s.result()); if (!ok) cGate.incrementAndGet(); return ok; })
                 .toList();
-        log.info("RECO_MATCH_DEBUG pool={} droppedRoleExcl={} droppedIndustry={} droppedHardPref={} droppedRoleSim={} droppedGate={} survived={}",
-                pool.size(), cRoleExcl.get(), cIndustryExcl.get(), cHardPref.get(), cRoleSim.get(), cGate.get(), scored.size());
+        log.info("RECO_MATCH_DEBUG pool={} droppedRoleExcl={} droppedIndustry={} droppedDuplicate={} droppedHardPref={} droppedRoleSim={} droppedGate={} survived={}",
+                pool.size(), cRoleExcl.get(), cIndustryExcl.get(), cDuplicate.get(), cHardPref.get(), cRoleSim.get(), cGate.get(), scored.size());
         List<Scored> ranked = scored.stream()
                 .sorted(Comparator.comparingInt((Scored s) -> s.result().matchScore()).reversed())
                 .limit(KEEP_TOP)
@@ -323,6 +360,33 @@ public class JobMatchingService {
     }
 
     /**
+     * Phase 6 — batch-load {@code job_duplicates.canonical_job_id} for the pool, one query total.
+     * Empty (never queried) when {@link #dedupFilterEnabled} is off — a stock deployment never
+     * touches {@code job_duplicates} from this read path.
+     */
+    private Map<UUID, UUID> loadCanonicalIds(List<Job> pool) {
+        if (!dedupFilterEnabled || pool.isEmpty()) return Map.of();
+        List<UUID> ids = pool.stream().map(Job::getId).toList();
+        Map<UUID, UUID> out = new HashMap<>();
+        for (ai.careerpilot.domain.JobDuplicate d : jobDuplicates.findByJobIdIn(ids)) {
+            out.put(d.getJobId(), d.getCanonicalJobId());
+        }
+        return out;
+    }
+
+    /**
+     * Phase 6 — true only when the job has been duplicate-checked AND found to be a duplicate of a
+     * different job. Fail-open by construction: no row at all (never checked) → {@code false},
+     * never treated as "confirmed unique" or "confirmed duplicate" — an unclassified job must
+     * never silently disappear. {@link #dedupFilterEnabled} off makes {@code canonicalIds} always
+     * empty, so this is unconditionally {@code false} in that case too.
+     */
+    static boolean isNonCanonicalDuplicate(Job job, Map<UUID, UUID> canonicalIds) {   // package-private for unit tests
+        UUID canonicalId = canonicalIds.get(job.getId());
+        return canonicalId != null && !canonicalId.equals(job.getId());
+    }
+
+    /**
      * Phase 6.5 — applies the additive learning boost/penalty on top of an already-computed v2 score,
      * clamped back to 0-100. Returns {@code base} unchanged (same object) when no learning source is
      * active, so stock (dark) behavior is byte-for-byte identical to before this integration.
@@ -334,6 +398,42 @@ public class JobMatchingService {
         int adjusted = Math.min(100, Math.max(0, base.matchScore() + boost));
         return new JobScoring.ScoreResultV2(adjusted, base.matchedSkills(), base.missingSkills(),
                 base.breakdown().withLearningBoost(boost), base.confidence(),
+                base.matchedSkillFamilyCount(), base.matchedRoleCount());
+    }
+
+    /**
+     * Phase 7 — applies the source-quality boost (0 to +{@value SourceQualityBooster#MAX_BOOST},
+     * never negative) on top of the AI/Agentic alignment boost, the sixth and outermost link in
+     * this chain. Returns {@code base} unchanged when the booster is dark, so stock ranking is
+     * byte-for-byte identical until {@code jobs.matching.source-quality-boost.enabled} is on.
+     */
+    private JobScoring.ScoreResultV2 applySourceQualityBoost(Job job, JobScoring.ScoreResultV2 base) {
+        if (!sourceQualityBooster.isActive()) return base;
+        int boost = sourceQualityBooster.computeBoost(job);
+        if (boost == 0) return base;
+        int adjusted = Math.min(100, Math.max(0, base.matchScore() + boost));
+        return new JobScoring.ScoreResultV2(adjusted, base.matchedSkills(), base.missingSkills(),
+                base.breakdown(), base.confidence(),
+                base.matchedSkillFamilyCount(), base.matchedRoleCount());
+    }
+
+    /**
+     * Phase 5 — applies the AI/Agentic alignment boost (0 to +{@value AiAlignmentBooster#MAX_BOOST},
+     * never negative — see {@link AiAlignmentBooster}'s own javadoc for why) on top of the
+     * production-intelligence adjustment, the fifth and outermost link in this chain and the same
+     * clamping as its four predecessors. Returns {@code base} unchanged (same object) when the
+     * booster is dark or {@code profile} is {@code null} (candidate has no canonical profile row),
+     * so stock ranking is byte-for-byte identical until {@code jobs.matching.ai-alignment-boost.enabled}
+     * is explicitly turned on.
+     */
+    private JobScoring.ScoreResultV2 applyAiAlignmentBoost(
+            ai.careerpilot.domain.CandidateProfile profile, Job job, JobScoring.ScoreResultV2 base) {
+        if (!aiAlignmentBooster.isActive()) return base;
+        int boost = aiAlignmentBooster.computeBoost(profile, job);
+        if (boost == 0) return base;
+        int adjusted = Math.min(100, Math.max(0, base.matchScore() + boost));
+        return new JobScoring.ScoreResultV2(adjusted, base.matchedSkills(), base.missingSkills(),
+                base.breakdown(), base.confidence(),
                 base.matchedSkillFamilyCount(), base.matchedRoleCount());
     }
 

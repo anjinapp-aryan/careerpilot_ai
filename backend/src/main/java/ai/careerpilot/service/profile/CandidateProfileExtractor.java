@@ -2,6 +2,7 @@ package ai.careerpilot.service.profile;
 
 import ai.careerpilot.ai.AiGatewayService;
 import ai.careerpilot.ai.ChatMessage;
+import ai.careerpilot.jobdiscovery.TechnologyTaxonomy.TechnologyDomain;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
@@ -49,14 +50,44 @@ public class CandidateProfileExtractor {
             If a field is unknown, use an empty array, false, or null. Do not invent employers or PII.
             """;
 
+    /**
+     * Phase 2 — appended to {@link #SYSTEM_PROMPT} only when {@code candidate.ai-expertise.enabled}
+     * is on, so the flag-off prompt stays byte-identical to the pre-Phase-2 constant above. The LLM
+     * is asked only to extract grounded evidence — it never reports an expertise level itself; that
+     * is derived deterministically by {@link AiExpertiseClassifier} from {@code verbSignal}.
+     */
+    private static final String EVIDENCE_PROMPT_SUFFIX = """
+
+            Additionally include this key in the same JSON object:
+
+              "aiEvidence": [
+                {
+                  "technology": <specific AI/ML or Agentic-AI technology, e.g. "LangGraph", "RAG", "AWS Bedrock">,
+                  "domain": <one of: "AI_ML","AGENTIC_AI">,
+                  "evidenceQuote": <short quote or close paraphrase from the resume text itself showing this>,
+                  "verbSignal": <one of: "MENTIONED" (only listed, e.g. in a skills list),
+                                 "USED" (used/worked with/integrated),
+                                 "BUILT" (built/implemented/developed),
+                                 "ARCHITECTED" (architected/designed/led the architecture of, esp. production-scale)>
+                }
+              ]
+
+            Only include an entry when the resume text genuinely evidences that specific technology —
+            never invent or infer evidence for a technology the resume does not mention. If the resume
+            has no AI/ML or Agentic-AI content, return an empty array for "aiEvidence".
+            """;
+
     private final AiGatewayService gateway;
     private final ObjectMapper mapper = new ObjectMapper();
     private final int maxResumeChars;
+    private final boolean aiExpertiseEnabled;
 
     public CandidateProfileExtractor(AiGatewayService gateway,
-                                     @Value("${candidate.profile.max-resume-chars:12000}") int maxResumeChars) {
+                                     @Value("${candidate.profile.max-resume-chars:12000}") int maxResumeChars,
+                                     @Value("${candidate.ai-expertise.enabled:false}") boolean aiExpertiseEnabled) {
         this.gateway = gateway;
         this.maxResumeChars = maxResumeChars;
+        this.aiExpertiseEnabled = aiExpertiseEnabled;
     }
 
     /**
@@ -69,7 +100,8 @@ public class CandidateProfileExtractor {
             throw new ProfileExtractionException("resume text is empty");
         }
         String prompt = "Resume:\n" + truncate(resumeText, maxResumeChars);
-        String raw = gateway.chat(List.of(ChatMessage.user(prompt)), SYSTEM_PROMPT);
+        String systemPrompt = aiExpertiseEnabled ? SYSTEM_PROMPT + EVIDENCE_PROMPT_SUFFIX : SYSTEM_PROMPT;
+        String raw = gateway.chat(List.of(ChatMessage.user(prompt)), systemPrompt);
         return parseAndValidate(raw);
     }
 
@@ -104,7 +136,8 @@ public class CandidateProfileExtractor {
                 stringArray(n.get("industries")),
                 boolOrNull(n.get("leadershipExperience")),
                 boolOrNull(n.get("cloudExpertise")),
-                stringArray(n.get("careerGoals")));
+                stringArray(n.get("careerGoals")),
+                aiEvidenceArray(n.get("aiEvidence")));
 
         // Minimum viability: a profile with no role and no skills is not a usable extraction.
         if ((ri.currentRole() == null || ri.currentRole().isBlank()) && ri.skills().isEmpty()) {
@@ -156,6 +189,37 @@ public class CandidateProfileExtractor {
         if (t.equals("true")) return Boolean.TRUE;
         if (t.equals("false")) return Boolean.FALSE;
         return null;
+    }
+
+    /**
+     * Parse the {@code "aiEvidence"} array defensively — every field is required (technology,
+     * domain, evidenceQuote, verbSignal); an entry missing any of them, or carrying an
+     * unrecognized {@code domain}/{@code verbSignal} value, is dropped rather than guessed. This
+     * is the "invalid/missing evidence → safe fallback, never accidentally EXPERT" guarantee: a
+     * malformed entry simply contributes nothing to {@link AiExpertiseClassifier}'s rollup.
+     */
+    private static List<AiEvidenceEntry> aiEvidenceArray(JsonNode node) {
+        List<AiEvidenceEntry> out = new ArrayList<>();
+        if (node == null || !node.isArray()) return out;
+        for (JsonNode el : node) {
+            if (el == null || !el.isObject()) continue;
+            String technology = textOrNull(el.get("technology"));
+            TechnologyDomain domain = enumOrNull(TechnologyDomain.class, textOrNull(el.get("domain")));
+            String quote = textOrNull(el.get("evidenceQuote"));
+            AiEvidenceEntry.VerbSignal verb = enumOrNull(AiEvidenceEntry.VerbSignal.class, textOrNull(el.get("verbSignal")));
+            if (technology == null || domain == null || quote == null || verb == null) continue;
+            out.add(new AiEvidenceEntry(technology, domain, quote, verb));
+        }
+        return out;
+    }
+
+    private static <E extends Enum<E>> E enumOrNull(Class<E> type, String text) {
+        if (text == null) return null;
+        try {
+            return Enum.valueOf(type, text.trim().toUpperCase());
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private static List<String> stringArray(JsonNode node) {

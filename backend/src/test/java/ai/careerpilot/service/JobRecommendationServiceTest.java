@@ -58,7 +58,11 @@ class JobRecommendationServiceTest {
     private JobRecommendationService service() {
         return new JobRecommendationService(runs, jobs, recommendations, matching, internationalRanking, scoring,
                 candidateProfiles, resumes, diversifier, supportedCountries, countryIntelligence,
-                candidateCountryFitClassifier, industryFitClassifier, true, 70, false, false, false);
+                candidateCountryFitClassifier, industryFitClassifier,
+                new ai.careerpilot.jobdiscovery.MatchingDecisionService(
+                        new ai.careerpilot.jobdiscovery.AiAlignmentBooster(false),
+                        new ai.careerpilot.jobdiscovery.CareerDirectionClassifier()),
+                true, 70, false, false, false, false);
     }
 
     @Test
@@ -169,7 +173,11 @@ class JobRecommendationServiceTest {
     private JobRecommendationService serviceWithPhase2Enabled() {
         return new JobRecommendationService(runs, jobs, recommendations, matching, internationalRanking, scoring,
                 candidateProfiles, resumes, diversifier, supportedCountries, countryIntelligence,
-                candidateCountryFitClassifier, industryFitClassifier, true, 70, false, true, true);
+                candidateCountryFitClassifier, industryFitClassifier,
+                new ai.careerpilot.jobdiscovery.MatchingDecisionService(
+                        new ai.careerpilot.jobdiscovery.AiAlignmentBooster(false),
+                        new ai.careerpilot.jobdiscovery.CareerDirectionClassifier()),
+                true, 70, false, true, true, false);
     }
 
     private ai.careerpilot.domain.Job jpMorganBankingJob(UUID jobId) {

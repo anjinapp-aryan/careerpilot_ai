@@ -41,15 +41,17 @@
  * discipline as every prior Phase 9/10/11 sub-phase before its own "connect it" phase (e.g. Phase
  * 10.4 connected the Capability Engine to the Copilot three phases after Phase 10.1 built it).
  *
- * <h2>Naming note — two different "WorkflowPlanner" concepts, not a duplicate</h2>
- * {@code ai.careerpilot.mission.WorkflowPlanner} (Phase 6A.1) is a narrow, provisional extension
- * point for the Daily Coach's own "which tasks are today's tasks" question ({@code
- * List<String> planTodaysTasks(CareerMission, List<CareerGoal>)}) — it predates this phase's full
- * spec and was deliberately kept unchanged here to avoid regression risk to already-shipped,
- * tested Phase 6A.1/7A code. {@link ai.careerpilot.workflowplanner.WorkflowPlanner} (this
- * package) is the authoritative, richer planner the whole Phase 6–8 series has been building
- * toward. The two are intentionally separate interfaces for separate concerns; a future phase may
- * reconcile them once real task selection is wired to consult the real planner.
+ * <h2>Naming note — two different concepts, no longer sharing a bare name</h2>
+ * {@code ai.careerpilot.mission.MissionDailyTaskPlanner} (Phase 6A.1; renamed from {@code
+ * WorkflowPlanner} during a Phase 0 architecture-reconciliation pass to stop the two interfaces
+ * from sharing an identical bare name across packages) is a narrow, provisional extension point
+ * for the Daily Coach's own "which tasks are today's tasks" question ({@code List<String>
+ * planTodaysTasks(CareerMission, List<CareerGoal>)}) — it predates this phase's full spec and was
+ * otherwise kept behaviorally unchanged to avoid regression risk to already-shipped, tested Phase
+ * 6A.1/7A code. {@link ai.careerpilot.workflowplanner.WorkflowPlanner} (this package) is the
+ * authoritative, richer planner the whole Phase 6–8 series has been building toward. The two
+ * remain intentionally separate interfaces for separate concerns; a future phase may reconcile
+ * them once real task selection is wired to consult the real planner.
  *
  * <h2>Layout</h2>
  * <ul>

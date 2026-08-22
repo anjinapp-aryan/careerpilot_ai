@@ -4,7 +4,7 @@ import ai.careerpilot.career.monitor.CareerInsights;
 import ai.careerpilot.career.monitor.CareerMonitor;
 import ai.careerpilot.mission.MissionAwareDailyBriefService;
 import ai.careerpilot.mission.MissionAwareDailyBriefService.MissionBrief;
-import ai.careerpilot.mission.WorkflowPlanner;
+import ai.careerpilot.mission.MissionDailyTaskPlanner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -39,7 +39,7 @@ import java.util.UUID;
  * or strategy to pursue — it only asks "what should I execute next," and Mission-awareness only
  * changes where that question's answer comes from.
  *
- * <p>{@code workflowPlannerProvider} ({@code ObjectProvider<WorkflowPlanner>}, reusing Phase
+ * <p>{@code workflowPlannerProvider} ({@code ObjectProvider<MissionDailyTaskPlanner>}, reusing Phase
  * 6A.1's extension-point interface rather than introducing a second one) is held as a forward-
  * ready seam for a future richer Workflow Planner to participate in this agent's planning —
  * provisioned but never called in this phase, matching this codebase's established
@@ -58,7 +58,7 @@ public class DefaultAutonomousCareerAgent implements AutonomousCareerAgent {
     private final AgentMetrics metrics;
     private final Duration minRunInterval;
     private final ObjectProvider<MissionAwareDailyBriefService> missionBriefProvider;
-    private final ObjectProvider<WorkflowPlanner> workflowPlannerProvider;
+    private final ObjectProvider<MissionDailyTaskPlanner> workflowPlannerProvider;
     private final boolean missionAwareEnabled;
 
     /** Pre-7A signature, preserved so every existing call site keeps compiling unchanged. */
@@ -72,7 +72,7 @@ public class DefaultAutonomousCareerAgent implements AutonomousCareerAgent {
                                          AgentTaskExecutor executor, TaskScheduler scheduler, AgentMemory memory,
                                          AgentMetrics metrics, Duration minRunInterval,
                                          ObjectProvider<MissionAwareDailyBriefService> missionBriefProvider,
-                                         ObjectProvider<WorkflowPlanner> workflowPlannerProvider,
+                                         ObjectProvider<MissionDailyTaskPlanner> workflowPlannerProvider,
                                          boolean missionAwareEnabled) {
         this.careerMonitorProvider = careerMonitorProvider;
         this.planner = planner;

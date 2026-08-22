@@ -113,6 +113,18 @@ public interface JobRepository extends JpaRepository<Job, UUID> {
                    "AND embedding IS NULL ORDER BY created_at DESC LIMIT :limit", nativeQuery = true)
     List<Job> findDiscoveredMissingEmbedding(@Param("limit") int limit);
 
+    /**
+     * Phase 4 — newest discovered jobs with no persisted job-intelligence yet (pre-Phase-4 rows,
+     * or a fresh insert that predates a future column addition) — the work list for {@code
+     * JobIntelligenceBackfillService}'s capped pass. {@code ai_relevance IS NULL} is the one
+     * sufficient marker: {@link ai.careerpilot.jobdiscovery.JobIntelligenceClassifier} always
+     * writes it (even {@code "NONE"}), so a genuinely-classified row never reappears here —
+     * idempotent by construction, same pattern as {@link #findDiscoveredMissingEmbedding}.
+     */
+    @Query(value = "SELECT * FROM jobs WHERE org_id IS NULL AND external_id IS NOT NULL " +
+                   "AND ai_relevance IS NULL ORDER BY created_at DESC LIMIT :limit", nativeQuery = true)
+    List<Job> findDiscoveredMissingIntelligence(@Param("limit") int limit);
+
     // ── Fuzzy deduplication (Phase 2 Increment C) ─────────────────────────────────────
     // Reuses the embeddings from Increment A as the primary duplicate-candidate signal (cosine
     // nearest-neighbor), confirmed with a title/company text check in DuplicateScoring.

@@ -2,6 +2,7 @@ package ai.careerpilot.api.dto;
 
 import ai.careerpilot.domain.Job;
 import ai.careerpilot.jobdiscovery.JobScoring.ScoreBreakdown;
+import ai.careerpilot.jobdiscovery.MatchingDecision;
 
 import java.util.List;
 
@@ -42,7 +43,25 @@ public final class JobRecommendationDtos {
             String searchPriority,
             String candidateCountryFit,
             String industryFit,
-            Integer languageFriendlyScore) {
+            Integer languageFriendlyScore,
+            // ── Phase 8 — additive, explanation-only. Null unless jobs.matching.explanation.enabled
+            // is on AND the underlying ScoreBreakdown exists (never a fabricated decision) ──
+            MatchingDecision matchingDecision) {
+
+        /**
+         * Backward-compatible constructor preserving the pre-Phase-8 16-arg shape — every prior
+         * call site keeps compiling and serializing exactly as before, with {@code matchingDecision}
+         * defaulting to {@code null} (not computed) rather than a guess.
+         */
+        public RecommendedJob(Job job, int matchScore, List<String> matchedSkills, List<String> missingSkills,
+                              String confidenceLevel, ScoreBreakdown scoreBreakdown, String category,
+                              String priority, Integer priorityScore, Boolean mustApply, String atsPlatform,
+                              String freshness, String searchPriority, String candidateCountryFit,
+                              String industryFit, Integer languageFriendlyScore) {
+            this(job, matchScore, matchedSkills, missingSkills, confidenceLevel, scoreBreakdown, category,
+                    priority, priorityScore, mustApply, atsPlatform, freshness, searchPriority, candidateCountryFit,
+                    industryFit, languageFriendlyScore, null);
+        }
 
         /**
          * Backward-compatible constructor preserving the pre-existing 12-arg shape (post-freshness)
@@ -54,7 +73,7 @@ public final class JobRecommendationDtos {
                               String priority, Integer priorityScore, Boolean mustApply, String atsPlatform,
                               String freshness) {
             this(job, matchScore, matchedSkills, missingSkills, confidenceLevel, scoreBreakdown, category,
-                    priority, priorityScore, mustApply, atsPlatform, freshness, null, null, null, null);
+                    priority, priorityScore, mustApply, atsPlatform, freshness, null, null, null, null, null);
         }
 
         /** Backward-compatible constructor preserving the pre-existing 11-arg shape (post-atsPlatform). */

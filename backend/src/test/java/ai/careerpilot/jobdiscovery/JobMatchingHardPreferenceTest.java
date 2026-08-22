@@ -69,7 +69,10 @@ class JobMatchingHardPreferenceTest {
                 new ai.careerpilot.intelligence.ProductionIntelligenceBooster(false),
                 mock(ai.careerpilot.intelligence.ProductionIntelligenceService.class),
                 new InternationalEligibilityFilter(new SeniorityLevelClassifier(taxonomy), new InternationalRoleTaxonomy(taxonomy), false, false),
-                false, 0, 0, false, false, false, 0, hardPreference);   // strict gate off so scoring alone wouldn't drop the job
+                new AiAlignmentBooster(false), mock(ai.careerpilot.repo.CandidateProfileRepository.class),
+                mock(ai.careerpilot.repo.JobDuplicateRepository.class),
+                new SourceQualityBooster(new SourceQualityClassifier(), false),
+                false, 0, 0, false, false, false, 0, hardPreference, false);   // strict gate off so scoring alone wouldn't drop the job
     }
 
     @Test

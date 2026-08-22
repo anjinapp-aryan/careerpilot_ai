@@ -44,7 +44,10 @@ class JobMatchingExclusionTest {
                 new ai.careerpilot.intelligence.ProductionIntelligenceBooster(false),
                 mock(ai.careerpilot.intelligence.ProductionIntelligenceService.class),
                 new InternationalEligibilityFilter(new SeniorityLevelClassifier(taxonomy), new InternationalRoleTaxonomy(taxonomy), false, false),
-            true, 70, 3, true, false, false, 40, false);
+                new AiAlignmentBooster(false), mock(ai.careerpilot.repo.CandidateProfileRepository.class),
+            mock(ai.careerpilot.repo.JobDuplicateRepository.class),
+            new SourceQualityBooster(new SourceQualityClassifier(), false),
+            true, 70, 3, true, false, false, 40, false, false);
 
     private static Job job(String title, String description) {
         return Job.builder().title(title).description(description).build();

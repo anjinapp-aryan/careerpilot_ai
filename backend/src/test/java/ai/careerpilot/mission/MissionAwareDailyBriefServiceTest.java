@@ -32,7 +32,7 @@ import static org.mockito.Mockito.*;
  *
  * <p>Phase 6A.1 — country ranking is asserted via {@link StrategyEvaluationService#rankCountriesForMission}
  * (the new dependency, replacing the direct {@code CountryMatchingCapability} dependency), and a
- * dedicated test pins the {@link WorkflowPlanner} extension point: absent (the default,
+ * dedicated test pins the {@link MissionDailyTaskPlanner} extension point: absent (the default,
  * {@code ObjectProvider#getIfAvailable} returning {@code null}) falls back to the pre-6A.1 manual
  * task assembly; present, it is consulted instead.
  */
@@ -58,7 +58,7 @@ class MissionAwareDailyBriefServiceTest {
         return service(enabled, providerFor(null));
     }
 
-    private MissionAwareDailyBriefService service(boolean enabled, ObjectProvider<WorkflowPlanner> plannerProvider) {
+    private MissionAwareDailyBriefService service(boolean enabled, ObjectProvider<MissionDailyTaskPlanner> plannerProvider) {
         return new MissionAwareDailyBriefService(missions, strategyPlans, goals, orchestrator,
                 strategyEvaluation, plannerProvider, enabled);
     }
@@ -149,7 +149,7 @@ class MissionAwareDailyBriefServiceTest {
     }
 
     @Test
-    void fallsBackToManualTaskAssemblyWhenNoWorkflowPlannerIsRegistered() {
+    void fallsBackToManualTaskAssemblyWhenNoMissionDailyTaskPlannerIsRegistered() {
         CareerMission m = mission();
         StrategyPlan plan = StrategyPlan.builder().id(UUID.randomUUID()).missionId(missionId).build();
         CareerGoal action = CareerGoal.builder().id(UUID.randomUUID()).missionId(missionId)
@@ -162,14 +162,14 @@ class MissionAwareDailyBriefServiceTest {
                 MissionExecution.builder().id(UUID.randomUUID()).build(), List.of()));
         when(strategyEvaluation.rankCountriesForMission(m)).thenReturn(List.of());
 
-        // providerFor(null) is the default used by service(boolean) — no WorkflowPlanner bean exists.
+        // providerFor(null) is the default used by service(boolean) — no MissionDailyTaskPlanner bean exists.
         MissionBrief brief = service(true).buildFor(userId).orElseThrow();
 
         assertThat(brief.todaysMissionTasks()).containsExactly("Improve Kafka knowledge");
     }
 
     @Test
-    void consultsWorkflowPlannerWhenOneIsRegistered() {
+    void consultsMissionDailyTaskPlannerWhenOneIsRegistered() {
         CareerMission m = mission();
         StrategyPlan plan = StrategyPlan.builder().id(UUID.randomUUID()).missionId(missionId).build();
         CareerGoal action = CareerGoal.builder().id(UUID.randomUUID()).missionId(missionId)
@@ -182,7 +182,7 @@ class MissionAwareDailyBriefServiceTest {
                 MissionExecution.builder().id(UUID.randomUUID()).build(), List.of()));
         when(strategyEvaluation.rankCountriesForMission(m)).thenReturn(List.of());
 
-        WorkflowPlanner planner = mock(WorkflowPlanner.class);
+        MissionDailyTaskPlanner planner = mock(MissionDailyTaskPlanner.class);
         when(planner.planTodaysTasks(m, List.of(action))).thenReturn(List.of("Planner-selected task"));
 
         MissionBrief brief = service(true, providerFor(planner)).buildFor(userId).orElseThrow();
@@ -204,7 +204,7 @@ class MissionAwareDailyBriefServiceTest {
                 MissionExecution.builder().id(UUID.randomUUID()).build(), List.of()));
         when(strategyEvaluation.rankCountriesForMission(m)).thenReturn(List.of());
 
-        WorkflowPlanner planner = mock(WorkflowPlanner.class);
+        MissionDailyTaskPlanner planner = mock(MissionDailyTaskPlanner.class);
         when(planner.planTodaysTasks(any(), any())).thenThrow(new RuntimeException("boom"));
 
         MissionBrief brief = service(true, providerFor(planner)).buildFor(userId).orElseThrow();

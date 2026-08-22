@@ -7,7 +7,7 @@ import ai.careerpilot.career.monitor.CareerInsights;
 import ai.careerpilot.career.monitor.CareerMonitor;
 import ai.careerpilot.mission.MissionAwareDailyBriefService;
 import ai.careerpilot.mission.MissionAwareDailyBriefService.MissionBrief;
-import ai.careerpilot.mission.WorkflowPlanner;
+import ai.careerpilot.mission.MissionDailyTaskPlanner;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 

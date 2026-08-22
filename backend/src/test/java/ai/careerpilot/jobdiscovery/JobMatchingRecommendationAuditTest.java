@@ -66,7 +66,10 @@ class JobMatchingRecommendationAuditTest {
                 new ai.careerpilot.intelligence.ProductionIntelligenceBooster(false),
                 mock(ai.careerpilot.intelligence.ProductionIntelligenceService.class),
                 new InternationalEligibilityFilter(new SeniorityLevelClassifier(taxonomy), new InternationalRoleTaxonomy(taxonomy), false, false),
-                false, 0, 0, false, auditEnabled, false, 0, false);   // strict gate off + no relevance pre-gate so seeded job always qualifies
+                new AiAlignmentBooster(false), mock(ai.careerpilot.repo.CandidateProfileRepository.class),
+                mock(ai.careerpilot.repo.JobDuplicateRepository.class),
+                new SourceQualityBooster(new SourceQualityClassifier(), false),
+                false, 0, 0, false, auditEnabled, false, 0, false, false);   // strict gate off + no relevance pre-gate so seeded job always qualifies
     }
 
     @Test

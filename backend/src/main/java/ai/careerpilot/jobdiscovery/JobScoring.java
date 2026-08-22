@@ -55,7 +55,15 @@ public class JobScoring {
             "graphql", "rest", "microservices", "ci/cd", "jenkins", "git", "linux",
             "machine learning", "data engineering", "sql", "nosql", "fastapi", "django",
             "flask", "spring cloud", "hibernate", "jpa", "vue", "angular", "next.js",
-            "ci", "cd", "agile", "scrum", "leadership", "mentoring", "system design");
+            "ci", "cd", "agile", "scrum", "leadership", "mentoring", "system design",
+            // Phase 1 — AI/Agentic-AI additions. Deliberately phrase-form or long single tokens only
+            // (never a bare 2-3 letter acronym like "ai"/"ml"/"rag"/"llm"/"mcp") — those are matched
+            // exclusively by TechnologyTaxonomy, kept out of this candidate-facing skill list per the
+            // approved Phase 1 scope.
+            "generative ai", "large language model", "retrieval augmented generation",
+            "vector database", "langgraph", "langchain", "hugging face", "prompt engineering",
+            "model context protocol", "pgvector", "vllm", "ollama", "tool calling",
+            "function calling", "multi-agent", "agentic ai", "ai agents", "mlops", "llmops");
 
     /** Result of scoring one job against a candidate. */
     public record ScoreResult(int matchScore, List<String> matchedSkills, List<String> missingSkills) {}
@@ -380,11 +388,22 @@ public class JobScoring {
         return jobMin != null && jobMin.compareTo(want) >= 0 ? Math.max(score, 90) : score;
     }
 
-    /** Detect known skills mentioned anywhere in the given free text. */
+    /**
+     * Detect known skills mentioned anywhere in the given free text.
+     *
+     * <p>Boundary-safe (Phase 1 fix, reusing {@link JobTaxonomy#containsToken}) — the prior raw
+     * {@code String::contains} implementation let short vocabulary entries fire inside unrelated
+     * words: {@code "go"} matched inside "Go**o**gle Cloud"/"al**go**rithm"/"**go**ing", and
+     * {@code "ci"} matched inside "effi**ci**ent"/"spe**ci**fic"/"arti**fi**cial"/"so**ci**al".
+     * This is a deliberate behavior change — some previously-reported "matched skills" for those
+     * two entries were false positives and are corrected by this fix, not a regression.
+     */
     public List<String> extractSkills(String text) {
         if (text == null || text.isBlank()) return List.of();
         String haystack = text.toLowerCase();
-        return SKILL_VOCABULARY.stream().filter(haystack::contains).distinct().toList();
+        return SKILL_VOCABULARY.stream()
+                .filter(s -> JobTaxonomy.containsToken(haystack, s))
+                .distinct().toList();
     }
 
     /**

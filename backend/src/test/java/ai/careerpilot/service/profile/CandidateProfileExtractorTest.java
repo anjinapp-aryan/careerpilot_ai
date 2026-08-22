@@ -1,6 +1,7 @@
 package ai.careerpilot.service.profile;
 
 import ai.careerpilot.ai.AiGatewayService;
+import ai.careerpilot.jobdiscovery.TechnologyTaxonomy.TechnologyDomain;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -12,12 +13,15 @@ import static org.mockito.Mockito.mock;
 /**
  * Parse/validate guards for the AI extraction — the failure modes that matter when an LLM
  * returns fenced, prose-prefixed, or malformed output. Exercises {@code parseAndValidate}
- * directly (no AI call needed).
+ * directly (no AI call needed). {@code aiEvidence} parsing (Phase 2) is exercised here
+ * independent of the {@code candidate.ai-expertise.enabled} flag, since the flag only decides
+ * whether the prompt *asks* for the key — parsing it when present is unconditional and must be
+ * safe either way.
  */
 class CandidateProfileExtractorTest {
 
     private final CandidateProfileExtractor extractor =
-            new CandidateProfileExtractor(mock(AiGatewayService.class), 12000);
+            new CandidateProfileExtractor(mock(AiGatewayService.class), 12000, false);
 
     private static final String VALID = """
             {
@@ -117,5 +121,64 @@ class CandidateProfileExtractorTest {
         assertNull(ri.leadershipExperience());
         assertNull(ri.cloudExpertise());
         assertTrue(ri.careerGoals().isEmpty());
+    }
+
+    // ── Phase 2 — aiEvidence parsing ─────────────────────────────────────────────────
+
+    @Test
+    void aiEvidenceDefaultsToEmptyWhenAbsent() {
+        assertTrue(extractor.parseAndValidate(VALID).aiEvidence().isEmpty());
+    }
+
+    @Test
+    void parsesValidAiEvidenceEntries() {
+        String withEvidence = VALID.replace(
+                "\"confidenceScore\": 0.86",
+                """
+                "confidenceScore": 0.86,
+                  "aiEvidence": [
+                    {"technology": "LangGraph", "domain": "AGENTIC_AI",
+                     "evidenceQuote": "Architected a production multi-agent LangGraph platform",
+                     "verbSignal": "ARCHITECTED"},
+                    {"technology": "LLM", "domain": "AI_ML",
+                     "evidenceQuote": "Used OpenAI API for text generation", "verbSignal": "USED"}
+                  ]""");
+        List<AiEvidenceEntry> evidence = extractor.parseAndValidate(withEvidence).aiEvidence();
+        assertEquals(2, evidence.size());
+        assertEquals("LangGraph", evidence.get(0).technology());
+        assertEquals(TechnologyDomain.AGENTIC_AI, evidence.get(0).domain());
+        assertEquals(AiEvidenceEntry.VerbSignal.ARCHITECTED, evidence.get(0).verbSignal());
+        assertEquals(AiEvidenceEntry.VerbSignal.USED, evidence.get(1).verbSignal());
+    }
+
+    @Test
+    void dropsAiEvidenceEntriesMissingAnyRequiredField() {
+        String withBadEvidence = VALID.replace(
+                "\"confidenceScore\": 0.86",
+                """
+                "confidenceScore": 0.86,
+                  "aiEvidence": [
+                    {"technology": "LangGraph", "domain": "AGENTIC_AI", "verbSignal": "ARCHITECTED"},
+                    {"domain": "AI_ML", "evidenceQuote": "no technology name", "verbSignal": "USED"},
+                    {"technology": "MCP", "domain": "AGENTIC_AI", "evidenceQuote": "  ", "verbSignal": "USED"}
+                  ]""");
+        // All three entries are missing a required field (no quote / no technology / blank quote)
+        // — every one must be dropped, never guessed.
+        assertTrue(extractor.parseAndValidate(withBadEvidence).aiEvidence().isEmpty());
+    }
+
+    @Test
+    void dropsAiEvidenceEntryWithUnrecognizedDomainOrVerbSignal() {
+        String withUnknownEnum = VALID.replace(
+                "\"confidenceScore\": 0.86",
+                """
+                "confidenceScore": 0.86,
+                  "aiEvidence": [
+                    {"technology": "Excel", "domain": "OFFICE_TOOLS",
+                     "evidenceQuote": "Used Excel for reporting", "verbSignal": "USED"},
+                    {"technology": "RAG", "domain": "AGENTIC_AI",
+                     "evidenceQuote": "Built a RAG pipeline", "verbSignal": "MASTERED"}
+                  ]""");
+        assertTrue(extractor.parseAndValidate(withUnknownEnum).aiEvidence().isEmpty());
     }
 }

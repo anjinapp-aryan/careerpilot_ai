@@ -17,6 +17,8 @@ import ai.careerpilot.jobdiscovery.JobFreshness;
 import ai.careerpilot.jobdiscovery.JobMatchingService;
 import ai.careerpilot.jobdiscovery.JobScoring;
 import ai.careerpilot.jobdiscovery.JobScoring.ScoreBreakdown;
+import ai.careerpilot.jobdiscovery.MatchingDecision;
+import ai.careerpilot.jobdiscovery.MatchingDecisionService;
 import ai.careerpilot.jobdiscovery.international.CandidateCountryFit;
 import ai.careerpilot.jobdiscovery.international.CandidateCountryFitClassifier;
 import ai.careerpilot.jobdiscovery.international.CountryIntelligenceService;
@@ -67,6 +69,7 @@ public class JobRecommendationService {
     private final CountryIntelligenceService countryIntelligence;
     private final CandidateCountryFitClassifier candidateCountryFitClassifier;
     private final IndustryFitClassifier industryFitClassifier;
+    private final MatchingDecisionService matchingDecisionService;
     private final ObjectMapper mapper = new ObjectMapper();
 
     /** When true, Recommended is gated to score >= threshold AND confidence >= MEDIUM. */
@@ -75,6 +78,9 @@ public class JobRecommendationService {
     private final boolean freshnessEnabled;
     private final boolean countryPriorityEnabled;
     private final boolean industryFitEnabled;
+    /** Phase 8 — additive {@code matchingDecision} field on RecommendedJob. Default false, no
+     *  application.yml entry, matching this class's other inline-@Value convention. */
+    private final boolean explanationEnabled;
 
     public JobRecommendationService(WorkflowRunRepository runs,
                                     JobRepository jobs,
@@ -89,11 +95,13 @@ public class JobRecommendationService {
                                     CountryIntelligenceService countryIntelligence,
                                     CandidateCountryFitClassifier candidateCountryFitClassifier,
                                     IndustryFitClassifier industryFitClassifier,
+                                    MatchingDecisionService matchingDecisionService,
                                     @Value("${jobs.recommendation.v2-enabled:true}") boolean v2Enabled,
                                     @Value("${jobs.recommendation.threshold:75}") int threshold,
                                     @Value("${career.international.freshness.enabled:false}") boolean freshnessEnabled,
                                     @Value("${career.international.country-priority.enabled:false}") boolean countryPriorityEnabled,
-                                    @Value("${career.international.industry-fit.enabled:false}") boolean industryFitEnabled) {
+                                    @Value("${career.international.industry-fit.enabled:false}") boolean industryFitEnabled,
+                                    @Value("${jobs.matching.explanation.enabled:false}") boolean explanationEnabled) {
         this.runs = runs;
         this.jobs = jobs;
         this.recommendations = recommendations;
@@ -107,11 +115,13 @@ public class JobRecommendationService {
         this.countryIntelligence = countryIntelligence;
         this.candidateCountryFitClassifier = candidateCountryFitClassifier;
         this.industryFitClassifier = industryFitClassifier;
+        this.matchingDecisionService = matchingDecisionService;
         this.v2Enabled = v2Enabled;
         this.threshold = threshold;
         this.freshnessEnabled = freshnessEnabled;
         this.countryPriorityEnabled = countryPriorityEnabled;
         this.industryFitEnabled = industryFitEnabled;
+        this.explanationEnabled = explanationEnabled;
     }
 
     public RecommendedJobsResponse recommend(UUID userId, UUID orgId, int limit) {
@@ -245,6 +255,10 @@ public class JobRecommendationService {
         jobs.findAllById(recs.stream().map(JobRecommendation::getJobId).toList())
                 .forEach(j -> jobsById.put(j.getId(), j));
 
+        // Phase 8 — resolved ONCE per list build, not per job, same discipline as every other
+        // per-refresh resolution in this codebase (productionSnapshot, aiAlignmentProfile, …).
+        CandidateProfile explanationProfile = explanationEnabled ? candidateProfiles.findByUserId(userId).orElse(null) : null;
+
         List<RecommendedJob> out = new ArrayList<>();
         for (JobRecommendation rec : recs) {
             Job job = jobsById.get(rec.getJobId());
@@ -256,12 +270,18 @@ public class JobRecommendationService {
             if (v2Enabled && rec.getMatchScore() < threshold) continue;
             if (!matchesRecFilter(job, rec, filter)) continue;
 
-            out.add(new RecommendedJob(job, rec.getMatchScore(),
-                    csv(rec.getMatchingSkills()), csv(rec.getMissingSkills()),
-                    rec.getConfidenceLevel(), parseBreakdown(rec.getScoreBreakdown()), rec.getCategory(),
+            ScoreBreakdown breakdown = parseBreakdown(rec.getScoreBreakdown());
+            List<String> matched = csv(rec.getMatchingSkills());
+            List<String> missing = csv(rec.getMissingSkills());
+            MatchingDecision decision = explanationEnabled
+                    ? matchingDecisionService.build(job, breakdown, matched, missing, explanationProfile)
+                    : null;
+
+            out.add(new RecommendedJob(job, rec.getMatchScore(), matched, missing,
+                    rec.getConfidenceLevel(), breakdown, rec.getCategory(),
                     rec.getPriority(), rec.getPriorityScore(), rec.getMustApply(), atsPlatformOf(job),
                     freshnessOf(job), searchPriorityOf(job), candidateCountryFitOf(job, candidateSkills, targetRole),
-                    industryFitOf(job), languageFriendlyScoreOf(job)));
+                    industryFitOf(job), languageFriendlyScoreOf(job), decision));
         }
         return out;
     }

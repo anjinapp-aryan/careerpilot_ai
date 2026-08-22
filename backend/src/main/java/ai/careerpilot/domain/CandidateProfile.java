@@ -65,6 +65,14 @@ public class CandidateProfile {
     @JdbcTypeCode(SqlTypes.JSON) @Column(name = "career_goals", columnDefinition = "jsonb")
     private String careerGoalsJson;
 
+    // ── Phase 2 — evidence-classified AI/Agentic expertise (candidate.ai-expertise.enabled) ────
+    /** {@code ai.careerpilot.service.profile.AiExpertiseLevel} name — NONE/FAMILIAR/PRACTITIONER/EXPERT. */
+    @Column(name = "ai_expertise_level") private String aiExpertiseLevel;
+    /** Same enum as {@link #aiExpertiseLevel}, rolled up over AGENTIC_AI evidence only. */
+    @Column(name = "agentic_ai_expertise_level") private String agenticAiExpertiseLevel;
+    @JdbcTypeCode(SqlTypes.JSON) @Column(name = "ai_evidence", columnDefinition = "jsonb")
+    private String aiEvidenceJson;
+
     // ── Snapshot of candidate_preferences (editable source lives in that table) ──
     /** Snapshot of the candidate's home country — source of truth for the Domestic discovery tab. */
     @Column(name = "home_country") private String homeCountry;

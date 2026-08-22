@@ -48,9 +48,9 @@ import java.util.UUID;
  * deliberately not invented here).
  *
  * <p><b>Phase 6A.1</b> — "today's mission tasks" are resolved via an optional {@link
- * WorkflowPlanner} extension point ({@code ObjectProvider<WorkflowPlanner>}), so a future
- * Workflow Planner can take over task selection without this class changing again. No planner is
- * registered today, so {@code getIfAvailable()} always returns {@code null} and {@link
+ * MissionDailyTaskPlanner} extension point ({@code ObjectProvider<MissionDailyTaskPlanner>}), so a
+ * future Workflow Planner can take over task selection without this class changing again. No
+ * planner is registered today, so {@code getIfAvailable()} always returns {@code null} and {@link
  * #resolveTodaysTasks} falls back to the pre-6A.1 manual assembly — zero behavior change.
  */
 @Service
@@ -63,13 +63,13 @@ public class MissionAwareDailyBriefService {
     private final CareerGoalRepository goals;
     private final MissionOrchestratorService orchestrator;
     private final StrategyEvaluationService strategyEvaluation;
-    private final ObjectProvider<WorkflowPlanner> workflowPlannerProvider;
+    private final ObjectProvider<MissionDailyTaskPlanner> workflowPlannerProvider;
     private final boolean enabled;
 
     public MissionAwareDailyBriefService(CareerMissionRepository missions, StrategyPlanRepository strategyPlans,
                                           CareerGoalRepository goals, MissionOrchestratorService orchestrator,
                                           StrategyEvaluationService strategyEvaluation,
-                                          ObjectProvider<WorkflowPlanner> workflowPlannerProvider,
+                                          ObjectProvider<MissionDailyTaskPlanner> workflowPlannerProvider,
                                           @Value("${career.mission.daily.enabled:false}") boolean enabled) {
         this.missions = missions;
         this.strategyPlans = strategyPlans;
@@ -159,11 +159,12 @@ public class MissionAwareDailyBriefService {
     }
 
     /**
-     * Phase 6A.1 extension point: defers to a {@link WorkflowPlanner} bean if one is registered
-     * (none is, today), else falls back to the original Phase 6A "all ACTIVE actions" assembly.
+     * Phase 6A.1 extension point: defers to a {@link MissionDailyTaskPlanner} bean if one is
+     * registered (none is, today), else falls back to the original Phase 6A "all ACTIVE actions"
+     * assembly.
      */
     private List<String> resolveTodaysTasks(CareerMission mission, List<CareerGoal> actions) {
-        WorkflowPlanner planner = workflowPlannerProvider.getIfAvailable();
+        MissionDailyTaskPlanner planner = workflowPlannerProvider.getIfAvailable();
         if (planner != null) {
             try {
                 List<String> planned = planner.planTodaysTasks(mission, actions);

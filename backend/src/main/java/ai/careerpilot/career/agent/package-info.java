@@ -83,7 +83,7 @@
  *       pure {@code forAgentTask(AgentTaskType)} translation table, prepared for a future
  *       LangGraph-dispatching {@link ai.careerpilot.career.agent.AgentTaskExecutor} — not called
  *       by {@link ai.careerpilot.career.agent.DeferredAgentTaskExecutor} or anything else today.</li>
- *   <li>{@code ObjectProvider<ai.careerpilot.mission.WorkflowPlanner>} — reuses Phase 6A.1's
+ *   <li>{@code ObjectProvider<ai.careerpilot.mission.MissionDailyTaskPlanner>} — reuses Phase 6A.1's
  *       extension-point interface (not a second one) as a provisioned-but-unused seam on {@link
  *       ai.careerpilot.career.agent.DefaultAutonomousCareerAgent} for a future, richer Workflow
  *       Planner. No bean implements it; nothing calls it.</li>

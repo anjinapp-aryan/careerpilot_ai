@@ -172,8 +172,15 @@ public class JobTaxonomy {
         return false;
     }
 
-    /** Word-ish boundary match so "go" doesn't fire inside "google", "react" matches "reactjs". */
-    private static boolean containsToken(String haystack, String token) {
+    /**
+     * Word-ish boundary match so "go" doesn't fire inside "google", "react" matches "reactjs".
+     * Package-private (not {@code private}) so {@link JobScoring#extractSkills} and {@link
+     * TechnologyTaxonomy} reuse the same proven boundary logic instead of each re-implementing it
+     * with raw substring matching — see the Phase 1 readiness review's finding that raw substring
+     * matching already lets {@code "go"} fire inside {@code "google"} and {@code "ci"} fire inside
+     * {@code "efficient"}/{@code "specific"} in {@link JobScoring#SKILL_VOCABULARY} today.
+     */
+    static boolean containsToken(String haystack, String token) {
         int idx = haystack.indexOf(token);
         while (idx >= 0) {
             boolean leftOk = idx == 0 || !Character.isLetterOrDigit(haystack.charAt(idx - 1));

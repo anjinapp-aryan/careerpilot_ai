@@ -2,6 +2,7 @@ package ai.careerpilot.jobdiscovery;
 
 import ai.careerpilot.domain.Job;
 import ai.careerpilot.jobdiscovery.provider.RawJob;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -26,13 +27,23 @@ public class JobNormalizer {
     private final JobScoring scoring;
     private final JobEnricher enricher;
     private final boolean enrichEnabled;
+    private final StructuredSkillExtractor structuredSkillExtractor;
+    private final JobIntelligenceClassifier intelligenceClassifier;
+    private final SourceQualityClassifier sourceQualityClassifier;
+    private final ObjectMapper mapper = new ObjectMapper();
 
     public JobNormalizer(JobScoring scoring,
                          JobEnricher enricher,
-                         @Value("${jobs.enrich.enabled:true}") boolean enrichEnabled) {
+                         @Value("${jobs.enrich.enabled:true}") boolean enrichEnabled,
+                         StructuredSkillExtractor structuredSkillExtractor,
+                         JobIntelligenceClassifier intelligenceClassifier,
+                         SourceQualityClassifier sourceQualityClassifier) {
         this.scoring = scoring;
         this.enricher = enricher;
         this.enrichEnabled = enrichEnabled;
+        this.structuredSkillExtractor = structuredSkillExtractor;
+        this.intelligenceClassifier = intelligenceClassifier;
+        this.sourceQualityClassifier = sourceQualityClassifier;
     }
 
     public Job toJob(RawJob raw, String source) {
@@ -42,12 +53,20 @@ public class JobNormalizer {
         String country = firstNonBlank(raw.country(), inferCountry(location));
         String city = firstNonBlank(raw.city(), inferCity(location));
 
+        String skillText = (raw.title() == null ? "" : raw.title()) + " " + description;
         List<String> skills = (raw.skills() != null && !raw.skills().isEmpty())
                 ? raw.skills()
-                : scoring.extractSkills((raw.title() == null ? "" : raw.title()) + " " + description);
+                : scoring.extractSkills(skillText);
 
         boolean remote = Boolean.TRUE.equals(raw.remote())
                 || (location != null && location.toLowerCase().contains("remote"));
+
+        // Phase 3/4 — one extraction pass over the full text, reused for both the persisted
+        // structured-skill list and the Phase 4 intelligence classification (never recomputed).
+        List<StructuredSkill> structured = structuredSkillExtractor.extract(skillText);
+        List<StructuredSkill> titleStructured = structuredSkillExtractor.extract(raw.title());
+        JobIntelligence intelligence = intelligenceClassifier.classify(structured, titleStructured);
+        java.time.Instant now = java.time.Instant.now();
 
         Job job = Job.builder()
                 .orgId(null) // global discovered pool
@@ -67,11 +86,32 @@ public class JobNormalizer {
                 .currency(raw.currency())
                 .salaryRange(formatSalary(raw.salaryMin(), raw.salaryMax(), raw.currency()))
                 .skills(skills.isEmpty() ? null : String.join(",", skills))
+                .structuredSkillsJson(toJsonOrNull(structured))
+                .techDomainsJson(toJsonOrNull(intelligence.techDomains()))
+                .aiRelevance(intelligence.aiRelevance().name())
+                .agenticAiRelevance(intelligence.agenticAiRelevance().name())
+                .firstSeenAt(now)
+                .lastSeenAt(now)
+                .sourceQuality(sourceQualityClassifier.classify(source).name())
                 .postedDate(raw.postedDate())
                 .postedAt(raw.postedDate())
                 .build();
         if (enrichEnabled) enricher.enrich(job);
         return job;
+    }
+
+    /**
+     * JSON-encode any non-empty collection for a {@code jsonb} column; {@code null} (never an
+     * empty {@code "[]"}/{@code "{}"}) when there's nothing to store, so the column stays
+     * genuinely empty rather than holding a meaningless placeholder.
+     */
+    private String toJsonOrNull(Collection<?> value) {
+        if (value == null || value.isEmpty()) return null;
+        try {
+            return mapper.writeValueAsString(value);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** Copy mutable discovery fields from a freshly-normalized job onto an existing row (upsert). */
@@ -88,6 +128,14 @@ public class JobNormalizer {
         target.setCurrency(fresh.getCurrency());
         target.setSalaryRange(fresh.getSalaryRange());
         target.setSkills(fresh.getSkills());
+        target.setStructuredSkillsJson(fresh.getStructuredSkillsJson());
+        target.setTechDomainsJson(fresh.getTechDomainsJson());
+        target.setAiRelevance(fresh.getAiRelevance());
+        target.setAgenticAiRelevance(fresh.getAgenticAiRelevance());
+        target.setSourceQuality(fresh.getSourceQuality());
+        // Phase 4: lastSeenAt is refreshed on every re-confirmation; firstSeenAt is deliberately
+        // NEVER touched here — it must stay whatever it was set to on the job's original insert.
+        target.setLastSeenAt(fresh.getLastSeenAt());
         target.setSourceUrl(fresh.getSourceUrl());
         target.setExternalUrl(fresh.getExternalUrl());
         target.setPostedDate(fresh.getPostedDate());

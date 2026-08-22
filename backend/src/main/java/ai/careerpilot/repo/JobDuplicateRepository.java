@@ -13,6 +13,13 @@ public interface JobDuplicateRepository extends JpaRepository<JobDuplicate, UUID
     /** Lookup for both "is this job already checked" and "what cluster is this neighbor in". */
     Optional<JobDuplicate> findByJobId(UUID jobId);
 
+    /**
+     * Phase 6 — batch lookup for {@code JobMatchingService}'s pool filter: every duplicate-check
+     * row for the given job ids, resolved once per refresh (not per job), same discipline as
+     * {@code loadEnrichedSkills}/the production-intelligence snapshot.
+     */
+    List<JobDuplicate> findByJobIdIn(List<UUID> jobIds);
+
     // ── Admin Dashboard aggregations ──────────────────────────────────────────────
 
     /** Row shape for {@link #clusterSummary}: one duplicate cluster and its member count. */

@@ -39,6 +39,16 @@ services:
     # No host port published: only the backend container needs Redis, reached
     # internally at redis:6379. Publishing 6379 to the VM's public interface
     # would expose an unauthenticated Redis instance to the internet.
+    # Authentication (defence in depth — the instance is already network-internal): set
+    # REDIS_PASSWORD in the env file and put the SAME value into REDIS_URL
+    # (redis://:<password>@redis:6379). When REDIS_PASSWORD is unset/empty Redis runs without auth as
+    # before, so deploying this change without touching the env file is safe. The
+    # distributed rate limiter and the caches share this instance; limiter keys always carry a TTL.
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:-}   # lets the healthcheck's redis-cli authenticate
+    # Direct exec form (not `sh -c`) so the official entrypoint still drops to the unprivileged
+    # `redis` user. An empty --requirepass means "no password" in Redis (NOT live-verified here).
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-}"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s

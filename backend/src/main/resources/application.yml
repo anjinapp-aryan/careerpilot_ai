@@ -79,6 +79,10 @@ spring:
       # Single connection-string form: redis://[:password@]host:port, or
       # rediss://... for TLS (Upstash and most managed Redis require TLS).
       url: ${REDIS_URL:redis://localhost:6379}
+      # Short timeouts so a dead Redis degrades the rate limiter to its local fallback quickly
+      # instead of blocking request threads for Lettuce's 60s default.
+      timeout: ${REDIS_TIMEOUT:500ms}
+      connect-timeout: ${REDIS_CONNECT_TIMEOUT:1s}
   servlet:
     multipart:
       max-file-size: 10MB
@@ -675,11 +679,26 @@ security:
     refresh-cleanup-retention-days: ${SECURITY_JWT_REFRESH_CLEANUP_RETENTION_DAYS:7}
     refresh-cleanup-enabled: ${SECURITY_JWT_REFRESH_CLEANUP_ENABLED:true}
   rate-limit:
-    # Phase 8.1 — these two values existed unenforced since the original scaffold; RateLimitFilter
-    # now reads them. Dark-shipped: flip enabled to true to activate (in-memory, single-VM only).
-    enabled: ${SECURITY_RATE_LIMIT_ENABLED:false}
-    auth-per-minute: 10
-    api-per-minute: 120
+    # Redis-backed distributed limiter (see docs/android-readiness-audit/RATE_LIMITING_CONFIGURATION.md).
+    # ON by default; the `local` profile turns it off. Redis down => strict local fallback, auth paths
+    # fail closed, general API fails open (never unlimited on auth).
+    enabled: ${SECURITY_RATE_LIMIT_ENABLED:true}
+    # Proxies whose X-Forwarded-For is believed (CIDR or single IP). Client IP = first UNTRUSTED entry
+    # walking X-Forwarded-For from the right; untrusted peers' headers are ignored.
+    # 172.16.0.0/12 = Docker bridge/compose networks (nginx on the host reaches the container via the bridge gateway).
+    trusted-proxies: ${SECURITY_RATE_LIMIT_TRUSTED_PROXIES:127.0.0.1/32,::1/128,172.16.0.0/12}
+    local-fallback-max-keys: 50000
+    redis-backoff-seconds: 10
+    # burst = short window; sustained = optional longer window (0 disables). Keys: IP for pre-auth classes,
+    # userId for ai/general-user, sha256(email) for login-account.
+    login:         { burst: "${SECURITY_RATE_LIMIT_LOGIN_BURST:5}", burst-window-seconds: 60, sustained: "${SECURITY_RATE_LIMIT_LOGIN_SUSTAINED:30}", sustained-window-seconds: 3600 }
+    login-account: { burst: "${SECURITY_RATE_LIMIT_LOGIN_ACCOUNT_BURST:10}", burst-window-seconds: 900, sustained: 0, sustained-window-seconds: 0 }
+    register:      { burst: "${SECURITY_RATE_LIMIT_REGISTER_BURST:3}", burst-window-seconds: 60, sustained: "${SECURITY_RATE_LIMIT_REGISTER_SUSTAINED:10}", sustained-window-seconds: 3600 }
+    refresh:       { burst: "${SECURITY_RATE_LIMIT_REFRESH_BURST:30}", burst-window-seconds: 60, sustained: 300, sustained-window-seconds: 3600 }
+    auth-other:    { burst: "${SECURITY_RATE_LIMIT_AUTH_OTHER_BURST:20}", burst-window-seconds: 60, sustained: 0, sustained-window-seconds: 0 }
+    ai:            { burst: "${SECURITY_RATE_LIMIT_AI_BURST:15}", burst-window-seconds: 60, sustained: "${SECURITY_RATE_LIMIT_AI_SUSTAINED:200}", sustained-window-seconds: 3600 }
+    general-user:  { burst: "${SECURITY_RATE_LIMIT_GENERAL_USER_BURST:300}", burst-window-seconds: 60, sustained: 0, sustained-window-seconds: 0 }
+    general-ip:    { burst: "${SECURITY_RATE_LIMIT_GENERAL_IP_BURST:600}", burst-window-seconds: 60, sustained: 0, sustained-window-seconds: 0 }
   # Phase 8.1 — AuditService now writes to the previously-dead audit_logs table when enabled.
   audit:
     enabled: ${SECURITY_AUDIT_ENABLED:false}

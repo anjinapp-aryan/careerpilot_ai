@@ -7,7 +7,7 @@ import time
 import uuid
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -16,6 +16,7 @@ from .dispatcher.registry import get_dispatch_registry
 from .dispatcher.router import router as workflow_dispatch_router
 from .graph import get_compiled_graph
 from .rate_limiter import GeminiRateLimiter
+from .security import require_internal_auth, validate_auth_config
 from .skillgap.registration import register_skill_gap_workflow
 from .skillgap.router import router as skill_gap_router
 
@@ -55,7 +56,19 @@ def _configure_logging(level: str) -> None:
 _configure_logging(settings.log_level)
 log = logging.getLogger("careerpilot.agent")
 
-app = FastAPI(title="CareerPilot Agent Service", version="0.1.0")
+# Fail closed: refuse to start without AGENT_SERVICE_TOKEN (see app/security.py).
+validate_auth_config()
+
+app = FastAPI(
+    title="CareerPilot Agent Service",
+    version="0.1.0",
+    # The dependency is app-wide so every router (and any route added later) is
+    # authenticated; only /health is exempt (security.PUBLIC_PATHS).
+    dependencies=[Depends(require_internal_auth)],
+    docs_url="/docs" if settings.agent_service_docs_enabled else None,
+    redoc_url="/redoc" if settings.agent_service_docs_enabled else None,
+    openapi_url="/openapi.json" if settings.agent_service_docs_enabled else None,
+)
 
 # Exact origins only, driven by CORS_ALLOWED_ORIGINS — no wildcards. The agent
 # service is normally only called server-to-server by the backend, but the
@@ -218,7 +231,8 @@ def _classify(state: dict[str, Any]) -> str:
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "provider": settings.ai_provider, "model": settings.ai_model}
+    # Unauthenticated: deliberately exposes no internals (provider/model names).
+    return {"status": "ok"}
 
 
 @app.get("/metrics")

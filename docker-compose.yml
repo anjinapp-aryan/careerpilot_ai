@@ -94,15 +94,14 @@ services:
     # expect 8088). environment: beats env_file: in Compose precedence.
     environment:
       PORT: "8088"
-    # Loopback-only publish — reachable at localhost:8088 by the host-level
-    # Nginx reverse proxy (production hardening, /agent route) and nothing
-    # else. Still unreachable from outside the VM: 127.0.0.1 never appears on
-    # the public interface, unlike a bare "8088:8088" (which binds 0.0.0.0).
-    # The backend still reaches this over the internal Docker network at
-    # http://agent-service:8088 (AGENT_SERVICE_URL below) — this publish is
-    # purely for Nginx's benefit, not a second access path for the backend.
-    ports:
-      - "127.0.0.1:8088:8088"
+    # NO host port is published (Phase 1 security hardening). Only the backend calls
+    # this service, over the internal Docker network at http://agent-service:8088
+    # (AGENT_SERVICE_URL). The host-level Nginx must NOT proxy to it either. Every
+    # route except /health additionally requires AGENT_SERVICE_TOKEN (X-Internal-Auth),
+    # supplied to BOTH this container and the backend via env_file .env. The service
+    # refuses to start if the token is unset/short (see agent-service/app/security.py);
+    # AGENT_SERVICE_AUTH_DISABLED=true is a local-dev escape hatch and must NEVER be set
+    # on the VM. For local debugging use docker-compose.local.yml (loopback publish).
     # python:3.12-slim is Debian-based (no busybox, no curl/wget by default) — but
     # the interpreter that's already running the app ships urllib in its standard
     # library, so this needs zero extra packages. Hits the same GET /health route

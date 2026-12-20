@@ -18,7 +18,7 @@ class WorkflowRuntimeConfigurationTest {
 
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
             .withUserConfiguration(WorkflowRuntimeConfiguration.class)
-            .withBean(AgentServiceClient.class, () -> new AgentServiceClient("http://localhost:1", 100))
+            .withBean(AgentServiceClient.class, () -> new AgentServiceClient("http://localhost:1", 100, new ai.careerpilot.agent.AgentServiceWebClientFactory("", new org.springframework.mock.env.MockEnvironment())))
             .withBean(WorkflowRegistryService.class, () -> mock(WorkflowRegistryService.class));
 
     @Test

@@ -18,6 +18,8 @@ Run with:
 from __future__ import annotations
 
 import pytest
+import os
+
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -176,7 +178,7 @@ def _fake_ai_gateway(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_skill_gap_run_end_to_end_matches_worked_example(_fake_ai_gateway):
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-Internal-Auth": os.environ["AGENT_SERVICE_TOKEN"]})
 
     response = client.post("/skill-gap/runs", json={
         "mission_id": "11111111-1111-1111-1111-111111111111",
@@ -219,7 +221,7 @@ def test_skill_gap_run_degrades_to_structured_error_never_a_500(monkeypatch: pyt
 
     monkeypatch.setattr(agent_support_module, "get_workflow_ai_gateway", _raise)
 
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-Internal-Auth": os.environ["AGENT_SERVICE_TOKEN"]})
     response = client.post("/skill-gap/runs", json={
         "mission_id": "m1", "user_id": "u1", "target_role": "Senior Java Architect",
         "target_countries": ["Germany"], "current_skills": ["Java"],

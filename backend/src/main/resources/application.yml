@@ -653,6 +653,12 @@ agent-service:
   connect-timeout-ms: 5000
   read-timeout-ms: 120000
 
+# Shared secret sent as X-Internal-Auth to agent-service (never logged). Required (>=32 chars)
+# in the prod profile - see AgentServiceWebClientFactory.
+agent:
+  service:
+    token: ${AGENT_SERVICE_TOKEN:}
+
 security:
   jwt:
     secret: ${JWT_SECRET:}

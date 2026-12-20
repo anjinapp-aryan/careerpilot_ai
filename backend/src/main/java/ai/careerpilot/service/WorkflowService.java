@@ -87,7 +87,7 @@ public class WorkflowService {
         // full_career uses the user-selected jobs exactly as before.
         List<Map<String, Object>> jobPayload = resumeOpt
                 ? buildOptimizationJobs(orgId, req)
-                : buildSelectedJobs(req.jobIds());
+                : buildSelectedJobs(orgId, req.jobIds());
 
         // For resume optimization, default the displayed target role to the mode title.
         String targetRole = req.targetRole();
@@ -113,11 +113,14 @@ public class WorkflowService {
     }
 
     /** Build the agent job payload from the user's explicitly selected jobs (full_career). */
-    private List<Map<String, Object>> buildSelectedJobs(List<UUID> jobIds) {
+    private List<Map<String, Object>> buildSelectedJobs(UUID orgId, List<UUID> jobIds) {
         List<Map<String, Object>> payload = new ArrayList<>();
         if (jobIds == null) return payload;
         for (UUID id : jobIds) {
-            payload.add(jobMap(jobs.findById(id).orElseThrow()));
+            Job j = jobs.findById(id).orElseThrow();
+            // Tenant guard: global pool jobs (org_id NULL) are readable by all; org jobs only by their org.
+            if (j.getOrgId() != null && !j.getOrgId().equals(orgId)) throw new SecurityException("forbidden");
+            payload.add(jobMap(j));
         }
         return payload;
     }

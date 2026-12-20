@@ -204,14 +204,21 @@ public class JobService {
     }
 
     /**
-     * Batch job lookup by ID, unscoped by org. Safe because callers (Saved/Applied) already
-     * restrict {@code ids} to jobs the current user has an {@code Application} row for — and
-     * {@code Application} ownership is enforced by {@code user_id} elsewhere — so this never
-     * exposes a job the caller couldn't already see. Needed because discovered-pool jobs have
-     * {@code org_id IS NULL} and can never match an org-scoped lookup like {@link #get}.
+     * Batch job lookup by ID, scoped to what the caller may see: global discovered-pool jobs
+     * ({@code org_id IS NULL}, readable by every tenant by design) plus the caller's own org's
+     * manually-added jobs. Jobs of any other org are dropped, not reported, so ids can't be probed.
      */
-    public List<Job> getByIds(List<UUID> ids) {
+    public List<Job> getByIds(UUID orgId, List<UUID> ids) {
         if (ids.isEmpty()) return List.of();
-        return jobs.findAllById(ids);
+        return jobs.findAllById(ids).stream()
+                .filter(j -> j.getOrgId() == null || j.getOrgId().equals(orgId))
+                .toList();
+    }
+
+    /** 404 (NoSuchElementException) unless the job is a global pool job or belongs to {@code orgId}. */
+    public Job requireVisible(UUID orgId, UUID id) {
+        return jobs.findById(id)
+                .filter(j -> j.getOrgId() == null || j.getOrgId().equals(orgId))
+                .orElseThrow(() -> new java.util.NoSuchElementException("Job not found"));
     }
 }

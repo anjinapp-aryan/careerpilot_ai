@@ -24,7 +24,7 @@ export interface NavItem {
   /** Searchable synonyms for the command palette. */
   keywords?: string[];
   description?: string;
-  /** Hidden from the sidebar/command-palette unless the current user has an OWNER/ADMIN role. */
+  /** Hidden from the sidebar/command-palette unless the current user has the ADMIN role. */
   adminOnly?: boolean;
 }
 

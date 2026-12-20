@@ -37,8 +37,9 @@ public class ApplicationController {
     }
 
     @PostMapping
-    public Application create(AuthenticatedUser user, @RequestBody Application body) {
-        return apps.create(user.userId(), user.orgId(), body);
+    public Application create(AuthenticatedUser user,
+                              @jakarta.validation.Valid @RequestBody ai.careerpilot.api.dto.CreateApplicationRequest body) {
+        return apps.createFromRequest(user.userId(), user.orgId(), body);
     }
 
     /** Unchanged contract — existing consumers (Jobs.tsx, Applications.tsx drag-drop) keep working byte-for-byte. */

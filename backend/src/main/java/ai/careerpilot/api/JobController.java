@@ -2,6 +2,7 @@ package ai.careerpilot.api;
 
 import ai.careerpilot.api.dto.JobMatchExplanationDto;
 import ai.careerpilot.api.dto.JobRecommendationDtos.RecommendedJobsResponse;
+import ai.careerpilot.api.dto.CreateJobRequest;
 import ai.careerpilot.api.dto.JobTelemetryEvent;
 import ai.careerpilot.domain.Job;
 import ai.careerpilot.domain.JobFetchAudit;
@@ -74,8 +75,9 @@ public class JobController {
     }
 
     @PostMapping
-    public Job create(AuthenticatedUser user, @RequestBody Job job) {
-        return jobs.create(user.orgId(), job);
+    public Job create(AuthenticatedUser user, @jakarta.validation.Valid @RequestBody CreateJobRequest request) {
+        // Server controls id/orgId: the DTO cannot carry them (see CreateJobRequest).
+        return jobs.create(user.orgId(), request.toNewEntity());
     }
 
     @GetMapping("/{id}")
@@ -85,9 +87,11 @@ public class JobController {
     }
 
     /**
-     * Batch lookup by ID, unscoped by org — needed by Saved/Applied, since those job IDs come
-     * from the current user's own {@code Application} rows and may reference either an org-scoped
-     * job or a discovered-pool job (org_id IS NULL, which {@link #get} can never match).
+     * Batch lookup by ID — needed by Saved/Applied, since those job IDs come from the current
+     * user's own {@code Application} rows and may reference either an org-scoped job or a
+     * discovered-pool job (org_id IS NULL, which {@link #get} can never match). Tenant-scoped
+     * server-side: rows belonging to another org are silently omitted (never trust the caller to
+     * pass only ids it owns).
      */
     @GetMapping("/by-ids")
     public List<Job> byIds(AuthenticatedUser user, @RequestParam String ids) {
@@ -96,7 +100,7 @@ public class JobController {
                 .filter(s -> !s.isEmpty())
                 .map(UUID::fromString)
                 .toList();
-        return jobs.getByIds(parsed);
+        return jobs.getByIds(user.orgId(), parsed);
     }
 
     /**
@@ -178,6 +182,7 @@ public class JobController {
     @PostMapping("/{id}/enrich")
     public JobAiEnrichment enrichOne(AuthenticatedUser user, @PathVariable UUID id) {
         AdminGuard.require(user);
+        jobs.requireVisible(user.orgId(), id);
         return enrichment.enrichOne(id)
                 .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
                         org.springframework.http.HttpStatus.NOT_FOUND,
@@ -191,6 +196,7 @@ public class JobController {
      */
     @GetMapping("/{id}/enrichment")
     public JobAiEnrichment getEnrichment(AuthenticatedUser user, @PathVariable UUID id) {
+        jobs.requireVisible(user.orgId(), id);
         return enrichment.getEnrichment(id)
                 .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
                         org.springframework.http.HttpStatus.NOT_FOUND, "no enrichment available for this job"));

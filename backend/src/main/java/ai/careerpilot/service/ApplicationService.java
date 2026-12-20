@@ -13,11 +13,46 @@ import java.util.UUID;
 public class ApplicationService {
 
     private final ApplicationRepository apps;
+    private final ai.careerpilot.repo.JobRepository jobs;
+    private final ai.careerpilot.repo.ResumeRepository resumes;
 
-    public ApplicationService(ApplicationRepository apps) { this.apps = apps; }
+    public ApplicationService(ApplicationRepository apps, ai.careerpilot.repo.JobRepository jobs,
+                              ai.careerpilot.repo.ResumeRepository resumes) {
+        this.apps = apps;
+        this.jobs = jobs;
+        this.resumes = resumes;
+    }
+
+    /**
+     * Client-facing create: the server fixes id/userId/orgId and never accepts scores. The job must
+     * be visible to the caller (global pool job or own org's) and any resume must be the caller's own;
+     * otherwise 404 / 403 respectively (no existence oracle for foreign jobs).
+     */
+    @Transactional
+    public Application createFromRequest(UUID userId, UUID orgId, ai.careerpilot.api.dto.CreateApplicationRequest r) {
+        jobs.findById(r.jobId())
+                .filter(j -> j.getOrgId() == null || j.getOrgId().equals(orgId))
+                .orElseThrow(() -> new java.util.NoSuchElementException("Job not found"));
+        if (r.resumeId() != null) {
+            var resume = resumes.findById(r.resumeId())
+                    .orElseThrow(() -> new java.util.NoSuchElementException("Resume not found"));
+            if (!userId.equals(resume.getUserId())) throw new java.util.NoSuchElementException("Resume not found");
+        }
+        Application a = new Application();
+        a.setJobId(r.jobId());
+        a.setResumeId(r.resumeId());
+        a.setStatus(r.status());
+        a.setNotes(r.notes());
+        a.setNextAction(r.nextAction());
+        a.setNextActionAt(r.nextActionAt());
+        if (r.favorite() != null) a.setFavorite(r.favorite());
+        if (r.priority() != null && !r.priority().isBlank()) a.setPriority(r.priority());
+        return create(userId, orgId, a);
+    }
 
     @Transactional
     public Application create(UUID userId, UUID orgId, Application body) {
+        body.setId(null); // never merge onto an existing row
         body.setUserId(userId);
         body.setOrgId(orgId);
         if (body.getStatus() == null) body.setStatus("SAVED");

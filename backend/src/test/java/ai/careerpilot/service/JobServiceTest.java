@@ -45,7 +45,7 @@ class JobServiceTest {
 
     @Test
     void getByIdsReturnsEmptyListForEmptyInput() {
-        List<Job> result = service.getByIds(List.of());
+        List<Job> result = service.getByIds(UUID.randomUUID(), List.of());
 
         assertTrue(result.isEmpty());
         verifyNoInteractions(jobs);
@@ -55,14 +55,39 @@ class JobServiceTest {
     void getByIdsDelegatesToRepositoryFindAllById() {
         UUID orgScoped = UUID.randomUUID();
         UUID discovered = UUID.randomUUID();
-        Job orgJob = Job.builder().id(orgScoped).title("Org job").company("Acme").description("d").build();
+        UUID myOrg = UUID.randomUUID();
+        Job orgJob = Job.builder().id(orgScoped).orgId(myOrg).title("Org job").company("Acme").description("d").build();
         Job discoveredJob = Job.builder().id(discovered).title("Discovered job").company("Globex").description("d").build();
         when(jobs.findAllById(List.of(orgScoped, discovered))).thenReturn(List.of(orgJob, discoveredJob));
 
-        List<Job> result = service.getByIds(List.of(orgScoped, discovered));
+        List<Job> result = service.getByIds(myOrg, List.of(orgScoped, discovered));
 
         assertEquals(2, result.size());
         assertTrue(result.contains(orgJob));
         assertTrue(result.contains(discoveredJob));
+    }
+
+    @Test
+    void getByIdsOmitsJobsOfOtherOrgs() {
+        UUID myOrg = UUID.randomUUID();
+        UUID otherOrg = UUID.randomUUID();
+        Job mine = Job.builder().id(UUID.randomUUID()).orgId(myOrg).title("t").company("c").description("d").build();
+        Job foreign = Job.builder().id(UUID.randomUUID()).orgId(otherOrg).title("t").company("c").description("d").build();
+        Job pool = Job.builder().id(UUID.randomUUID()).title("t").company("c").description("d").build();
+        List<UUID> ids = List.of(mine.getId(), foreign.getId(), pool.getId());
+        when(jobs.findAllById(ids)).thenReturn(List.of(mine, foreign, pool));
+
+        List<Job> result = service.getByIds(myOrg, ids);
+
+        assertEquals(List.of(mine, pool), result);
+    }
+
+    @Test
+    void requireVisibleRejectsForeignOrgJobAsNotFound() {
+        UUID myOrg = UUID.randomUUID();
+        Job foreign = Job.builder().id(UUID.randomUUID()).orgId(UUID.randomUUID()).title("t").company("c").description("d").build();
+        when(jobs.findById(foreign.getId())).thenReturn(java.util.Optional.of(foreign));
+
+        assertThrows(java.util.NoSuchElementException.class, () -> service.requireVisible(myOrg, foreign.getId()));
     }
 }

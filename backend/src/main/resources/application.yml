@@ -662,8 +662,18 @@ agent:
 security:
   jwt:
     secret: ${JWT_SECRET:}
-    access-token-ttl-minutes: 60
-    refresh-token-ttl-days: 30
+    # Access tokens are stateless: logout/revocation cannot kill one already issued, so this TTL
+    # IS the maximum exposure window. Keep short; the refresh token carries the session.
+    access-token-ttl-minutes: ${SECURITY_JWT_ACCESS_TTL_MINUTES:15}
+    audience: ${SECURITY_JWT_AUDIENCE:careerpilot-api}
+    # Absolute lifetime of a refresh-token FAMILY (rotation does NOT extend it — not sliding).
+    refresh-token-ttl-days: ${SECURITY_JWT_REFRESH_TTL_DAYS:30}
+    # A just-rotated token replayed within this window is rejected (401) without revoking the
+    # family (benign double-submit); after it, replay is treated as theft and revokes the family.
+    refresh-reuse-grace-seconds: ${SECURITY_JWT_REFRESH_REUSE_GRACE_SECONDS:5}
+    # Expired/revoked refresh rows are purged this many days after expiry/revocation.
+    refresh-cleanup-retention-days: ${SECURITY_JWT_REFRESH_CLEANUP_RETENTION_DAYS:7}
+    refresh-cleanup-enabled: ${SECURITY_JWT_REFRESH_CLEANUP_ENABLED:true}
   rate-limit:
     # Phase 8.1 — these two values existed unenforced since the original scaffold; RateLimitFilter
     # now reads them. Dark-shipped: flip enabled to true to activate (in-memory, single-VM only).

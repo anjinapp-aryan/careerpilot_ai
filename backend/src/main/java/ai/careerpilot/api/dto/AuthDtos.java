@@ -24,5 +24,12 @@ public class AuthDtos {
             UUID orgId,
             String email,
             String role,
-            String fullName) {}
+            String fullName,
+            /** Opaque rotating refresh token. Additive field; shown once, store securely. */
+            String refreshToken) {}
+
+    public record RefreshRequest(@NotBlank @Size(max = 256) String refreshToken) {}
+
+    /** refreshToken optional so logout is always idempotent and never reveals token validity. */
+    public record LogoutRequest(@Size(max = 256) String refreshToken) {}
 }

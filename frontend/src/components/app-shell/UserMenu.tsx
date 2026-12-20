@@ -9,9 +9,10 @@ import {
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { useAuthStore } from '@/lib/auth';
+import { signOut } from '@/lib/api';
 
 export function UserMenu() {
-  const { user, logout } = useAuthStore();
+  const { user } = useAuthStore();
   const name = user?.fullName || user?.email || 'Account';
 
   return (
@@ -54,7 +55,7 @@ export function UserMenu() {
           <CreditCard className="h-4 w-4 text-muted-foreground" /> Billing
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem tone="danger" onSelect={logout}>
+        <DropdownMenuItem tone="danger" onSelect={signOut}>
           <LogOut className="h-4 w-4" /> Sign out
         </DropdownMenuItem>
       </DropdownMenuContent>

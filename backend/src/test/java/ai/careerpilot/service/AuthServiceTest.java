@@ -34,7 +34,7 @@ class AuthServiceTest {
     private final PasswordEncoder encoder = mock(PasswordEncoder.class);
     private final JwtService jwt = mock(JwtService.class);
 
-    private final AuthService service = new AuthService(users, orgs, subs, encoder, jwt, 60L);
+    private final AuthService service = new AuthService(users, orgs, subs, encoder, jwt, mock(RefreshTokenService.class), 60L);
 
     @Test
     void sequentialLoginsForSameUserBothSucceedWithIndependentTokens() {
@@ -82,5 +82,35 @@ class AuthServiceTest {
         ResponseStatusException ex = assertThrows(ResponseStatusException.class,
                 () -> service.login(new LoginRequest("a@b.com", "wrong")));
         assertEquals(401, ex.getStatusCode().value());
+    }
+
+    @Test
+    void loginAndRefreshReturnRefreshTokenAndRotate() {
+        UUID userId = UUID.randomUUID();
+        UUID orgId = UUID.randomUUID();
+        User u = User.builder().id(userId).orgId(orgId).email("a@b.com").passwordHash("hash")
+                .fullName("A B").role("USER").status("ACTIVE").emailVerified(true).build();
+        RefreshTokenService rts = mock(RefreshTokenService.class);
+        AuthService svc = new AuthService(users, orgs, subs, encoder, jwt, rts, 15L);
+        when(users.findByEmail("a@b.com")).thenReturn(Optional.of(u));
+        when(encoder.matches("secret", "hash")).thenReturn(true);
+        when(jwt.issueAccessToken(userId, orgId, "a@b.com", "USER")).thenReturn("acc1", "acc2");
+        when(rts.issueNewFamily(u, "UA")).thenReturn("refresh-1");
+        when(rts.rotate("refresh-1", "UA")).thenReturn(new RefreshTokenService.Outcome(
+                RefreshTokenService.Status.ROTATED, "refresh-2", u, userId));
+
+        AuthResponse login = svc.login(new LoginRequest("a@b.com", "secret"), "UA");
+        assertEquals("refresh-1", login.refreshToken());
+        assertEquals("acc1", login.accessToken());
+        assertEquals(15L, login.expiresInMinutes());
+
+        AuthService.RefreshResult r = svc.refresh("refresh-1", "UA");
+        assertEquals("refresh-2", r.response().refreshToken());
+        assertEquals("acc2", r.response().accessToken());
+
+        when(rts.rotate("bad", "UA")).thenReturn(new RefreshTokenService.Outcome(
+                RefreshTokenService.Status.INVALID, null, null, null));
+        assertNull(svc.refresh("bad", "UA").response());
+        verify(jwt, times(2)).issueAccessToken(any(), any(), any(), any());   // none minted on failure
     }
 }

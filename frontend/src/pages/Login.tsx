@@ -47,7 +47,7 @@ export default function Login() {
         email: data.email,
         role: data.role,
         fullName: data.fullName,
-      });
+      }, data.refreshToken ?? null);
       nav('/');
     } catch (e: any) {
       setErr(authErrorMessage(e, 'Invalid email or password'));

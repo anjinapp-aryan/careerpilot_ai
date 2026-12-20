@@ -30,6 +30,12 @@ public class JwtService {
     @Value("${security.jwt.access-token-ttl-minutes}")
     private long accessTtlMinutes;
 
+    /** Expected {@code aud}; tokens minted for any other audience are rejected. */
+    @Value("${security.jwt.audience:careerpilot-api}")
+    private String audience;
+
+    static final String ISSUER = "careerpilot";
+
     private SecretKey key;
 
     @PostConstruct
@@ -59,15 +65,24 @@ public class JwtService {
         Instant now = Instant.now();
         return Jwts.builder()
                 .subject(userId.toString())
-                .issuer("careerpilot")
+                .issuer(ISSUER)
+                .audience().add(audience).and()
+                .id(UUID.randomUUID().toString())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plus(accessTtlMinutes, ChronoUnit.MINUTES)))
                 .claims(Map.of("org", orgId.toString(), "email", email, "role", role))
-                .signWith(key)
+                .signWith(key, Jwts.SIG.HS256)
                 .compact();
     }
 
+    /**
+     * Verifies signature (HS256 only, via the key type), expiry, issuer and audience.
+     * Throws {@link io.jsonwebtoken.JwtException} on any failure.
+     */
     public Claims parse(String token) {
-        return Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
+        return Jwts.parser().verifyWith(key)
+                .requireIssuer(ISSUER)
+                .requireAudience(audience)
+                .build().parseSignedClaims(token).getPayload();
     }
 }

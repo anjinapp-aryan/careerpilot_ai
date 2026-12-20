@@ -33,7 +33,7 @@ export default function Register() {
         email: data.email,
         role: data.role,
         fullName: data.fullName,
-      });
+      }, data.refreshToken ?? null);
       nav('/');
     } catch (e: any) {
       setErr(authErrorMessage(e, 'Registration failed'));

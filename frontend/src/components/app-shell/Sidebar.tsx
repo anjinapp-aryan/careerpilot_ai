@@ -7,7 +7,7 @@ import { useAuthStore } from '@/lib/auth';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/cn';
 
-const ADMIN_ROLES = new Set(['OWNER', 'ADMIN']);
+const ADMIN_ROLES = new Set(['ADMIN']);
 
 const EXPANDED = 280;
 const COLLAPSED = 80;

@@ -2,13 +2,13 @@ package ai.careerpilot.api;
 
 import ai.careerpilot.jobdiscovery.JobIntelligenceBackfillService;
 import ai.careerpilot.jobdiscovery.JobIntelligenceBackfillService.BackfillReport;
+import ai.careerpilot.security.AdminGuard;
 import ai.careerpilot.security.AuthenticatedUser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.Set;
 
 /**
  * Phase 4 — Career Intelligence roadmap. Ops-only trigger for {@link
@@ -23,7 +23,6 @@ import java.util.Set;
 public class AdminJobIntelligenceController {
 
     private static final Logger log = LoggerFactory.getLogger(AdminJobIntelligenceController.class);
-    private static final Set<String> ADMIN_ROLES = Set.of("OWNER", "ADMIN");
 
     private final JobIntelligenceBackfillService backfill;
 
@@ -34,9 +33,7 @@ public class AdminJobIntelligenceController {
     /** Backfill persisted job intelligence for existing jobs missing it. Idempotent, safe to re-run. */
     @PostMapping("/backfill")
     public ResponseEntity<BackfillReport> backfill(AuthenticatedUser user) {
-        if (user == null || !ADMIN_ROLES.contains(user.role())) {
-            return ResponseEntity.status(403).build();
-        }
+        AdminGuard.require(user);
         log.info("JOB_INTELLIGENCE_BACKFILL requested by user={} role={}", user.userId(), user.role());
         return ResponseEntity.ok(backfill.backfillMissingIntelligence());
     }

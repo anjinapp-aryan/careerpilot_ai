@@ -19,7 +19,7 @@ import { useTheme } from '@/lib/theme';
 import { useAuthStore } from '@/lib/auth';
 import { Kbd } from '@/components/ui/kbd';
 
-const ADMIN_ROLES = new Set(['OWNER', 'ADMIN']);
+const ADMIN_ROLES = new Set(['ADMIN']);
 
 export function CommandPalette() {
   const navigate = useNavigate();

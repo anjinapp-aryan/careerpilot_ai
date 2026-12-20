@@ -22,7 +22,7 @@ import CompanyIntelligenceDashboard from '@/pages/CompanyIntelligenceDashboard';
 import InternationalDashboard from '@/pages/InternationalDashboard';
 import AppShell from '@/components/app-shell/AppShell';
 
-const ADMIN_ROLES = new Set(['OWNER', 'ADMIN']);
+const ADMIN_ROLES = new Set(['ADMIN']);
 
 function Private({ children }: { children: JSX.Element }) {
   const token = useAuthStore((s) => s.token);

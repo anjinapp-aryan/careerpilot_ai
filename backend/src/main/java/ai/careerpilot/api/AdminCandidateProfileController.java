@@ -1,5 +1,6 @@
 package ai.careerpilot.api;
 
+import ai.careerpilot.security.AdminGuard;
 import ai.careerpilot.security.AuthenticatedUser;
 import ai.careerpilot.service.profile.CandidateProfileBackfillService;
 import ai.careerpilot.service.profile.CandidateProfileBackfillService.BackfillReport;
@@ -8,8 +9,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.Set;
 
 /**
  * Ops-only surface for the Candidate Intelligence Profile. Separate from the user-facing
@@ -26,7 +25,6 @@ import java.util.Set;
 public class AdminCandidateProfileController {
 
     private static final Logger log = LoggerFactory.getLogger(AdminCandidateProfileController.class);
-    private static final Set<String> ADMIN_ROLES = Set.of("OWNER", "ADMIN");
 
     private final CandidateProfileBackfillService backfill;
     private final boolean enabled;
@@ -46,9 +44,7 @@ public class AdminCandidateProfileController {
     public ResponseEntity<BackfillReport> backfill(AuthenticatedUser user,
                                                    @RequestParam(defaultValue = "true") boolean dryRun) {
         if (!enabled) return ResponseEntity.notFound().build();
-        if (user == null || !ADMIN_ROLES.contains(user.role())) {
-            return ResponseEntity.status(403).build();
-        }
+        AdminGuard.require(user);
         log.info("PROFILE_BACKFILL requested by user={} role={} dryRun={}", user.userId(), user.role(), dryRun);
         return ResponseEntity.ok(backfill.run(dryRun));
     }

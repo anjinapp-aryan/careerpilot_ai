@@ -6,6 +6,7 @@ import ai.careerpilot.api.dto.AdminStatsDtos.DuplicateStats;
 import ai.careerpilot.api.dto.AdminStatsDtos.ProviderHealthEntry;
 import ai.careerpilot.api.dto.AdminStatsDtos.SalaryBandEntry;
 import ai.careerpilot.jobdiscovery.AdminStatsService;
+import ai.careerpilot.security.AdminGuard;
 import ai.careerpilot.security.AuthenticatedUser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,7 +15,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * Admin Dashboard read endpoints (Phase 2 Increment D): discovery-provider health, pool stats,
@@ -31,7 +31,6 @@ import java.util.Set;
 public class AdminStatsController {
 
     private static final Logger log = LoggerFactory.getLogger(AdminStatsController.class);
-    private static final Set<String> ADMIN_ROLES = Set.of("OWNER", "ADMIN");
 
     private final AdminStatsService stats;
 
@@ -72,11 +71,7 @@ public class AdminStatsController {
     }
 
     private <T> ResponseEntity<T> guarded(AuthenticatedUser user, java.util.function.Supplier<T> body) {
-        if (user == null || !ADMIN_ROLES.contains(user.role())) {
-            log.warn("ADMIN_STATS denied — user={} role={}", user != null ? user.userId() : null,
-                    user != null ? user.role() : null);
-            return ResponseEntity.status(403).build();
-        }
+        AdminGuard.require(user);
         return ResponseEntity.ok(body.get());
     }
 }

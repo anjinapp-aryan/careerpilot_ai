@@ -64,7 +64,7 @@ public class AuthService {
                 .email(req.email().toLowerCase(Locale.ROOT))
                 .passwordHash(encoder.encode(req.password()))
                 .fullName(req.fullName())
-                .role("OWNER")
+                .role("USER")
                 .status("ACTIVE")
                 .emailVerified(false)
                 .build());

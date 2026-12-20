@@ -14,6 +14,7 @@ import ai.careerpilot.jobdiscovery.dedup.JobDuplicateDetectionService;
 import ai.careerpilot.domain.JobAiEnrichment;
 import ai.careerpilot.repo.JobFetchAuditRepository;
 import ai.careerpilot.repo.RecommendationAuditRepository;
+import ai.careerpilot.security.AdminGuard;
 import ai.careerpilot.security.AuthenticatedUser;
 import ai.careerpilot.service.JobMatchExplanationService;
 import ai.careerpilot.service.JobRecommendationService;
@@ -152,6 +153,7 @@ public class JobController {
     @PostMapping("/embeddings/backfill")
     public Map<String, Integer> backfillEmbeddings(AuthenticatedUser user,
                                                    @RequestParam(required = false) Integer limit) {
+        AdminGuard.require(user);
         int written = limit != null ? embeddings.embedMissingJobs(limit) : embeddings.embedMissingJobs();
         return Map.of("embedded", written);
     }
@@ -164,6 +166,7 @@ public class JobController {
     @PostMapping("/enrich/backfill")
     public Map<String, Integer> backfillEnrichment(AuthenticatedUser user,
                                                    @RequestParam(required = false) Integer limit) {
+        AdminGuard.require(user);
         int written = limit != null ? enrichment.enrichMissingJobs(limit) : enrichment.enrichMissingJobs();
         return Map.of("enriched", written);
     }
@@ -174,6 +177,7 @@ public class JobController {
      */
     @PostMapping("/{id}/enrich")
     public JobAiEnrichment enrichOne(AuthenticatedUser user, @PathVariable UUID id) {
+        AdminGuard.require(user);
         return enrichment.enrichOne(id)
                 .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
                         org.springframework.http.HttpStatus.NOT_FOUND,
@@ -201,6 +205,7 @@ public class JobController {
     @PostMapping("/dedup/backfill")
     public Map<String, Integer> backfillDedup(AuthenticatedUser user,
                                               @RequestParam(required = false) Integer limit) {
+        AdminGuard.require(user);
         int checked = limit != null ? dedup.detectDuplicates(limit) : dedup.detectDuplicates();
         return Map.of("checked", checked);
     }
@@ -236,17 +241,19 @@ public class JobController {
     }
 
     /**
-     * Manually trigger a discovery run (the scheduler does this daily). Authenticated;
-     * safe to call repeatedly — providers upsert and a failing provider is isolated.
+     * Manually trigger a discovery run (the scheduler does this daily). ADMIN-only (global,
+     * external-call-heavy); safe to call repeatedly — providers upsert and a failing provider is isolated.
      */
     @PostMapping("/discovery/run")
     public DiscoverySummary runDiscovery(AuthenticatedUser user) {
+        AdminGuard.require(user);
         return aggregation.discoverAll();
     }
 
     /** Recent per-provider fetch audit rows — observability for the ingest pipeline. */
     @GetMapping("/discovery/audit")
     public List<JobFetchAudit> discoveryAudit(AuthenticatedUser user) {
+        AdminGuard.require(user);
         return audits.findTop20ByOrderByStartedAtDesc();
     }
 
@@ -259,6 +266,7 @@ public class JobController {
     @PostMapping("/discovery/backfill/{provider}")
     public DiscoverySummary backfillProvider(AuthenticatedUser user, @PathVariable String provider,
                                              @RequestParam(required = false) String window) {
+        AdminGuard.require(user);
         java.time.Duration duration = parseWindow(window);
         return aggregation.discoverProvider(provider, duration)
                 .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
@@ -275,6 +283,7 @@ public class JobController {
     @PostMapping("/discovery/backfill")
     public DiscoverySummary backfillWindow(AuthenticatedUser user,
                                            @RequestParam(defaultValue = "24h") String window) {
+        AdminGuard.require(user);
         return aggregation.discoverAll(parseWindow(window));
     }
 

@@ -85,6 +85,11 @@ public class AuthService {
         if (!encoder.matches(req.password(), u.getPasswordHash())) {
             throw new ResponseStatusException(UNAUTHORIZED, "Invalid credentials");
         }
+        if (!"ACTIVE".equals(u.getStatus())) {
+            // Same generic 401 as a bad password (no account-state oracle); real reason only in the audit cause.
+            throw new ResponseStatusException(UNAUTHORIZED, "Invalid credentials",
+                    new IllegalStateException("account_not_active"));
+        }
         u.setLastLoginAt(Instant.now());
         return token(u, userAgent);
     }

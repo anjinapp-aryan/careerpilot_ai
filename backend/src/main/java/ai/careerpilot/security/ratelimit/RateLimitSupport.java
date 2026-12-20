@@ -21,7 +21,11 @@ public final class RateLimitSupport {
     }
 
     /** @param request the request to pass downstream (body replayed); @param emailHash null if no usable email. */
-    public record Peek(HttpServletRequest request, String emailHash) {}
+    public record Peek(HttpServletRequest request, String emailHash, boolean oversized) {
+        Peek(HttpServletRequest request, String emailHash) {
+            this(request, emailHash, false);
+        }
+    }
 
     /**
      * Peeks the login body (bounded) and returns a stable hash of the lower-cased email. Only the hash
@@ -31,7 +35,10 @@ public final class RateLimitSupport {
     public static Peek peekLoginEmailHash(HttpServletRequest request) throws IOException {
         CachedBodyRequest wrapped = new CachedBodyRequest(request, MAX_LOGIN_BODY);
         byte[] body = wrapped.peeked();
-        if (body == null || body.length == 0) {
+        if (body == null) {
+            return new Peek(wrapped, null, true); // over the cap: caller must reject, never skip the account limit
+        }
+        if (body.length == 0 || body.length == 0) {
             return new Peek(wrapped, null);
         }
         try {
@@ -44,6 +51,12 @@ public final class RateLimitSupport {
         } catch (IOException | RuntimeException ex) {
             return new Peek(wrapped, null);
         }
+    }
+
+    public static void writeTooLarge(HttpServletResponse response) throws IOException {
+        response.setStatus(413);
+        response.setContentType("application/json");
+        response.getWriter().write("{\"status\":413,\"error\":\"Payload Too Large\",\"message\":\"Request body too large\"}");
     }
 
     public static void writeRejection(HttpServletResponse response, RateLimitService.Result r) throws IOException {

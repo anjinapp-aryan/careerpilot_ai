@@ -42,6 +42,8 @@ import java.util.UUID;
 @Service
 public class RefreshTokenService {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(RefreshTokenService.class);
+
     public enum Status { ROTATED, INVALID, REUSE_WITHIN_GRACE, REUSE_DETECTED, USER_INACTIVE }
 
     /** {@code rawToken}/{@code user} are set only for ROTATED; {@code userId} when known. */
@@ -124,11 +126,16 @@ public class RefreshTokenService {
                 return Outcome.of(Status.REUSE_WITHIN_GRACE, t.getUserId());
             }
             repo.revokeFamily(t.getFamilyId(), now, REASON_REUSE);
+            // Always logged (AuditService is a no-op unless SECURITY_AUDIT_ENABLED). No token material.
+            log.warn("SECURITY refresh-token reuse detected; family revoked userId={} familyId={}",
+                    t.getUserId(), t.getFamilyId());
             return Outcome.of(Status.REUSE_DETECTED, t.getUserId());
         }
         Optional<User> user = users.findById(t.getUserId());
         if (user.isEmpty() || !"ACTIVE".equals(user.get().getStatus())) {
             repo.revokeFamily(t.getFamilyId(), now, REASON_USER_INACTIVE);
+            log.warn("SECURITY refresh denied, user inactive; family revoked userId={} familyId={}",
+                    t.getUserId(), t.getFamilyId());
             return Outcome.of(Status.USER_INACTIVE, t.getUserId());
         }
 
@@ -164,7 +171,9 @@ public class RefreshTokenService {
      */
     @Transactional
     public int revokeAllForUser(UUID userId, String reason) {
-        return repo.revokeAllForUser(userId, clock.instant(), reason);
+        int n = repo.revokeAllForUser(userId, clock.instant(), reason);
+        log.warn("SECURITY all refresh sessions revoked userId={} reason={} rows={}", userId, reason, n);
+        return n;
     }
 
     /** Purges rows expired or revoked longer ago than the retention window. */

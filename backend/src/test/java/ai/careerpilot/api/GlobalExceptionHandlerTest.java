@@ -36,11 +36,11 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    void realMessageExceptionIsPassedThrough() {
+    void realMessageExceptionIsNotLeakedToClient() {
         ResponseEntity<Map<String, Object>> resp = handler.generic(new RuntimeException("db unreachable"));
 
         Object message = resp.getBody().get("message");
-        assertEquals("db unreachable", message);
+        assertEquals("Internal server error", message);
         assertFalse(((String) message).isBlank());
     }
 }

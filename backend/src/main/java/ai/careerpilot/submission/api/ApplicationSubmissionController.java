@@ -64,8 +64,8 @@ public class ApplicationSubmissionController {
 
     /** Sessions currently in WAITING_APPROVAL/SUBMITTING, for the admin/approval queue view. */
     @GetMapping("/queue")
-    public List<SessionResponse> queue() {
-        return service.queue().stream().map(SessionResponse::from).toList();
+    public List<SessionResponse> queue(AuthenticatedUser user) {
+        return service.queue(user.userId()).stream().map(SessionResponse::from).toList();
     }
 
     /**

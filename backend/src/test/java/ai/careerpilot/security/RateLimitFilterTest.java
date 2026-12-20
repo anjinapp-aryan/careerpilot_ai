@@ -149,13 +149,14 @@ class RateLimitFilterTest {
     }
 
     @Test
-    void oversizedOrMalformedLoginBodyStillPassesWithIpLimitOnly() throws Exception {
+    void oversizedLoginBodyIsRejectedWith413AndMalformedSmallBodyStillPasses() throws Exception {
         MockHttpServletRequest big = req("POST", "/api/auth/login", "203.0.113.1");
         big.setContent(("{\"email\":\"a@b.com\",\"pad\":\"" + "x".repeat(20_000) + "\"}").getBytes(StandardCharsets.UTF_8));
         MockFilterChain chain = new MockFilterChain();
-        filter.doFilter(big, new MockHttpServletResponse(), chain);
-        HttpServletRequest seen = (HttpServletRequest) chain.getRequest();
-        assertThat(seen.getInputStream().readAllBytes()).hasSize(big.getContentAsByteArray().length);
+        MockHttpServletResponse bigResp = new MockHttpServletResponse();
+        filter.doFilter(big, bigResp, chain);
+        assertThat(bigResp.getStatus()).isEqualTo(413);          // must not dodge the per-account limit
+        assertThat(chain.getRequest()).isNull();                 // never reached the controller
 
         MockHttpServletRequest bad = req("POST", "/api/auth/login", "203.0.113.2");
         bad.setContent("not json".getBytes(StandardCharsets.UTF_8));

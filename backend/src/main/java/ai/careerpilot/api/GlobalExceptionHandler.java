@@ -9,6 +9,16 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.server.ResponseStatusException;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.ServletRequestBindingException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
+
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -16,6 +26,47 @@ import java.util.NoSuchElementException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    /** Messages that look like infrastructure/parser internals are never echoed to clients. */
+    private static boolean looksInternal(String m) {
+        if (m == null) return true;
+        String l = m.toLowerCase(java.util.Locale.ROOT);
+        return m.isBlank() || m.length() > 300 || l.contains("sql") || l.contains("constraint")
+                || l.contains("java.") || l.contains("org.") || l.contains("exception")
+                || l.contains("jdbc") || l.contains("hibernate") || l.contains("at ai.careerpilot");
+    }
+
+    private String safe(String m, String fallback, Exception e) {
+        if (looksInternal(m)) {
+            log.warn("Suppressed internal-looking error message from {}: {}", e.getClass().getSimpleName(), m);
+            return fallback;
+        }
+        return m;
+    }
+
+    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class,
+            ServletRequestBindingException.class, MissingServletRequestPartException.class})
+    public ResponseEntity<Map<String, Object>> malformedRequest(Exception e) {
+        log.debug("Malformed request: {}", e.toString());
+        return body(HttpStatus.BAD_REQUEST, "Malformed or invalid request");
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<Map<String, Object>> methodNotAllowed(HttpRequestMethodNotSupportedException e) {
+        return body(HttpStatus.METHOD_NOT_ALLOWED, "Method not allowed");
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<Map<String, Object>> unsupportedMediaType(HttpMediaTypeNotSupportedException e) {
+        return body(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported media type");
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<Map<String, Object>> noResource(NoResourceFoundException e) {
+        return body(HttpStatus.NOT_FOUND, "Resource not found");
+    }
 
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<Map<String, Object>> rse(ResponseStatusException e) {
@@ -29,17 +80,17 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(SecurityException.class)
     public ResponseEntity<Map<String, Object>> forbidden(SecurityException e) {
-        return body(HttpStatus.FORBIDDEN, e.getMessage());
+        return body(HttpStatus.FORBIDDEN, safe(e.getMessage(), "Forbidden", e));
     }
 
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<Map<String, Object>> conflict(IllegalStateException e) {
-        return body(HttpStatus.CONFLICT, e.getMessage());
+        return body(HttpStatus.CONFLICT, safe(e.getMessage(), "Request conflicts with the current state", e));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> badRequest(IllegalArgumentException e) {
-        return body(HttpStatus.BAD_REQUEST, e.getMessage());
+        return body(HttpStatus.BAD_REQUEST, safe(e.getMessage(), "Invalid request", e));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -52,7 +103,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<Map<String, Object>> cv(ConstraintViolationException e) {
-        return body(HttpStatus.BAD_REQUEST, e.getMessage());
+        return body(HttpStatus.BAD_REQUEST, "Validation failed");
     }
 
     /**
@@ -73,14 +124,9 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> generic(Exception e) {
-        // e.getMessage() is frequently null for IO/connection-reset style exceptions.
-        // A null/empty message renders as "" in the JSON body, which is falsy in JS —
-        // clients doing `data.message || fallback` then silently substitute an unrelated
-        // fallback string (observed: the frontend login form showing "Invalid email or
-        // password" for what was actually a 500). Always emit a real message.
-        String message = e.getMessage();
-        return body(HttpStatus.INTERNAL_SERVER_ERROR,
-                (message == null || message.isBlank()) ? "Internal server error" : message);
+        // Never echo the raw message (SQL fragments, hostnames, type names). Detail goes to the log only.
+        log.error("Unhandled exception", e);
+        return body(HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error");
     }
 
     private ResponseEntity<Map<String, Object>> body(HttpStatus status, String message) {

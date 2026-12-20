@@ -308,8 +308,8 @@ class ApplicationSubmissionSessionServiceTest {
     @Test
     void queueDelegatesToRepoWithWaitingAndSubmittingStatuses() {
         ApplicationSubmissionSessionService s = service(true, false, true, false);
-        s.queue();
-        verify(sessions).findByStatusInOrderByCreatedAtDesc(
+        s.queue(userId);
+        verify(sessions).findByUserIdAndStatusInOrderByCreatedAtDesc(userId,
                 List.of(ApplicationSubmissionSession.STATUS_WAITING_APPROVAL, ApplicationSubmissionSession.STATUS_SUBMITTING));
     }
 

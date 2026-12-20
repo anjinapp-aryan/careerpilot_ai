@@ -42,6 +42,9 @@ public interface ApplicationSubmissionSessionRepository extends JpaRepository<Ap
 
     List<ApplicationSubmissionSession> findByStatusInOrderByCreatedAtDesc(List<String> statuses);
 
+    /** Tenant-scoped variant backing the caller's own approval queue. */
+    List<ApplicationSubmissionSession> findByUserIdAndStatusInOrderByCreatedAtDesc(UUID userId, List<String> statuses);
+
     Optional<ApplicationSubmissionSession> findByApprovalQueueEntryId(UUID approvalQueueEntryId);
 
     /**

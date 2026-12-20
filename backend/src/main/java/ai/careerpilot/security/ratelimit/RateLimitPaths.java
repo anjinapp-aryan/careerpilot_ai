@@ -22,11 +22,54 @@ public final class RateLimitPaths {
     private RateLimitPaths() {
     }
 
+    /**
+     * Path used for ALL rate-limit classification. Deliberately independent of forwarded headers:
+     * Spring's ForwardedHeaderFilter rewrites getRequestURI()/getContextPath() from a client-controllable
+     * X-Forwarded-Prefix, which would let a caller pick its own rate-limit class. Uses servletPath+pathInfo
+     * when present (container-computed), else requestURI minus the (possibly forwarded) context path.
+     * Trailing slashes, duplicate slashes and ;path-params are normalised away.
+     */
+    public static String path(jakarta.servlet.http.HttpServletRequest request) {
+        String sp = request.getServletPath();
+        String raw;
+        if (sp != null && !sp.isEmpty()) {
+            String pi = request.getPathInfo();
+            raw = pi == null ? sp : sp + pi;
+        } else {
+            raw = request.getRequestURI();
+            String ctx = request.getContextPath();
+            if (raw != null && ctx != null && !ctx.isEmpty() && raw.startsWith(ctx)) {
+                raw = raw.substring(ctx.length());
+            }
+        }
+        return normalize(raw);
+    }
+
+    static String normalize(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return "/";
+        }
+        StringBuilder sb = new StringBuilder(raw.length());
+        for (String seg : raw.split("/")) {
+            if (seg.isEmpty()) {
+                continue;
+            }
+            int semi = seg.indexOf(';');
+            if (semi >= 0) {
+                seg = seg.substring(0, semi);
+            }
+            if (!seg.isEmpty()) {
+                sb.append('/').append(seg);
+            }
+        }
+        return sb.length() == 0 ? "/" : sb.toString();
+    }
+
     /** Health probe and the (still public) diagnostics surface are never limited. */
     public static boolean exempt(String method, String path) {
         return "OPTIONS".equalsIgnoreCase(method)
                 || path.equals("/actuator/health") || path.startsWith("/actuator/health/")
-                || path.startsWith("/api/diagnostics");
+                || path.equals("/api/diagnostics") || path.startsWith("/api/diagnostics/");
     }
 
     public static boolean isAuthPath(String path) {

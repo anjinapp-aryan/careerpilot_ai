@@ -233,8 +233,9 @@ public class ApplicationSubmissionSessionService {
         return sessions.findByUserIdOrderByCreatedAtDesc(userId);
     }
 
-    public List<ApplicationSubmissionSession> queue() {
-        return sessions.findByStatusInOrderByCreatedAtDesc(
+    /** The caller's own sessions awaiting approval / in flight — never other tenants'. */
+    public List<ApplicationSubmissionSession> queue(UUID userId) {
+        return sessions.findByUserIdAndStatusInOrderByCreatedAtDesc(userId,
                 List.of(ApplicationSubmissionSession.STATUS_WAITING_APPROVAL, ApplicationSubmissionSession.STATUS_SUBMITTING));
     }
 

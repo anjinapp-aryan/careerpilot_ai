@@ -32,7 +32,7 @@ public class UserRateLimitInterceptor implements HandlerInterceptor {
             return true;
         }
         String method = request.getMethod();
-        String path = request.getRequestURI();
+        String path = RateLimitPaths.path(request);
         if (RateLimitPaths.exempt(method, path) || RateLimitPaths.isAuthPath(path)) {
             return true;
         }

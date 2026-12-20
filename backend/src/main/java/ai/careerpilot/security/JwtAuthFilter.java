@@ -41,16 +41,21 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         String token = header.substring(7);
         try {
             Claims c = jwtService.parse(token);
-            UUID userId = UUID.fromString(c.getSubject());
-            UUID orgId = UUID.fromString(c.get("org", String.class));
+            String sub = c.getSubject();
+            String org = c.get("org", String.class);
             String email = c.get("email", String.class);
             String role = c.get("role", String.class);
+            if (sub == null || org == null || role == null || role.isBlank()) {
+                throw new IllegalArgumentException("missing required claim");
+            }
+            UUID userId = UUID.fromString(sub);
+            UUID orgId = UUID.fromString(org);
             AuthenticatedUser principal = new AuthenticatedUser(userId, orgId, email, role);
             var auth = new UsernamePasswordAuthenticationToken(
                     principal, null, List.of(new SimpleGrantedAuthority("ROLE_" + role)));
             auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(req));
             SecurityContextHolder.getContext().setAuthentication(auth);
-        } catch (JwtException | IllegalArgumentException ex) {
+        } catch (RuntimeException ex) { // JwtException, IllegalArgumentException, ClassCastException (bad claim type), ...
             // Invalid/expired/malformed token: drop the auth context so the request is
             // treated as unauthenticated → RestAuthenticationEntryPoint returns 401.
             SecurityContextHolder.clearContext();

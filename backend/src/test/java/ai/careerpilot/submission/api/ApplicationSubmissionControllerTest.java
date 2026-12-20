@@ -127,15 +127,15 @@ class ApplicationSubmissionControllerTest {
 
     @Test
     void queueDelegatesToService() {
-        when(service.queue()).thenReturn(List.of(session(ApplicationSubmissionSession.STATUS_WAITING_APPROVAL)));
-        List<SessionResponse> queue = controller.queue();
+        when(service.queue(userId)).thenReturn(List.of(session(ApplicationSubmissionSession.STATUS_WAITING_APPROVAL)));
+        List<SessionResponse> queue = controller.queue(user);
         assertEquals(1, queue.size());
         assertEquals(ApplicationSubmissionSession.STATUS_WAITING_APPROVAL, queue.get(0).status());
     }
 
     @Test
     void queueReturnsEmptyListWhenNoneWaiting() {
-        when(service.queue()).thenReturn(List.of());
-        assertTrue(controller.queue().isEmpty());
+        when(service.queue(userId)).thenReturn(List.of());
+        assertTrue(controller.queue(user).isEmpty());
     }
 }

@@ -53,7 +53,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return;
         }
         String method = request.getMethod();
-        String path = request.getRequestURI();
+        String path = RateLimitPaths.path(request);
         if (RateLimitPaths.exempt(method, path)) {
             chain.doFilter(request, response);
             return;
@@ -70,10 +70,14 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
 
         HttpServletRequest downstream = request;
-        if (authClass == RateLimitClass.LOGIN_IP) {
+        if (authClass == RateLimitClass.LOGIN_IP || authClass == RateLimitClass.REGISTER) {
             RateLimitSupport.Peek peek = RateLimitSupport.peekLoginEmailHash(request);
             downstream = peek.request();
-            if (peek.emailHash() != null) {
+            if (peek.oversized()) {
+                RateLimitSupport.writeTooLarge(response); // fail safe: an oversized body must not dodge the account limit
+                return;
+            }
+            if (authClass == RateLimitClass.LOGIN_IP && peek.emailHash() != null) {
                 RateLimitService.Result a = service.check(RateLimitClass.LOGIN_ACCOUNT, peek.emailHash());
                 if (!a.allowed()) {
                     reject(response, RateLimitClass.LOGIN_ACCOUNT, ip, path, a);

@@ -45,7 +45,7 @@ public class AuthController {
             return ResponseEntity.ok(resp);
         } catch (ResponseStatusException e) {
             audit.log(null, null, req.email(), "LOGIN_FAILED", "User", null, httpRequest,
-                    Map.of("reason", String.valueOf(e.getReason())));
+                    Map.of("reason", String.valueOf(e.getCause() != null ? e.getCause().getMessage() : e.getReason())));
             throw e;
         }
     }

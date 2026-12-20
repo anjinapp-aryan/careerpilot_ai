@@ -1,5 +1,5 @@
 import axios, { type InternalAxiosRequestConfig } from 'axios';
-import { useAuthStore } from '@/lib/auth';
+import { adoptPersistedAuth, readPersistedAuth, useAuthStore } from '@/lib/auth';
 
 export const api = axios.create({
   // Every call site (Login.tsx, Register.tsx, etc.) already includes the
@@ -28,6 +28,20 @@ api.interceptors.request.use((config) => {
 
 let refreshInFlight: Promise<string> | null = null;
 
+type Persisted = NonNullable<ReturnType<typeof readPersistedAuth>>;
+
+/**
+ * Compares the refresh token this tab used with what is persisted (shared localStorage).
+ * Returns the newer persisted pair if another tab rotated it, 'LOGGED_OUT' if another tab ended the
+ * session, or null when nothing changed / nothing readable (proceed with a normal refresh).
+ */
+function otherTabRotated(usedRefreshToken: string): Persisted | 'LOGGED_OUT' | null {
+  const p = readPersistedAuth();
+  if (!p) return null;
+  if (!p.token || !p.refreshToken) return 'LOGGED_OUT';
+  return p.refreshToken !== usedRefreshToken ? p : null;
+}
+
 /**
  * Single-flight token refresh: every concurrent caller awaits the same promise, so N parallel 401s
  * cause exactly ONE /api/auth/refresh call (the server rotates the token on each use, so a second
@@ -41,6 +55,17 @@ export function refreshAccessToken(): Promise<string> {
   if (refreshInFlight) return refreshInFlight;
   const rt = useAuthStore.getState().refreshToken;
   if (!rt) return Promise.reject(new Error('no refresh token'));
+  // Multi-tab: another tab may already have rotated the token (our in-memory copy is stale). Sending
+  // the stale one would trip server-side reuse detection and revoke the whole session family.
+  const other = otherTabRotated(rt);
+  if (other === 'LOGGED_OUT') {
+    adoptPersistedAuth(null);
+    return Promise.reject(new Error('session ended in another tab'));
+  }
+  if (other) {
+    adoptPersistedAuth(other);
+    return Promise.resolve(other.token as string);
+  }
   refreshInFlight = api
     .post('/api/auth/refresh', { refreshToken: rt })
     .then((res) => {
@@ -50,7 +75,16 @@ export function refreshAccessToken(): Promise<string> {
     })
     .catch((err) => {
       const status = err?.response?.status;
-      if (status === 400 || status === 401 || status === 403) useAuthStore.getState().expireSession();
+      if (status === 400 || status === 401 || status === 403) {
+        // The refusal may be because another tab rotated this token a moment ago (inside the server's
+        // grace window): if a newer pair is persisted, adopt it instead of wiping every tab's session.
+        const other = otherTabRotated(rt);
+        if (other && other !== 'LOGGED_OUT') {
+          adoptPersistedAuth(other);
+          return other.token as string;
+        }
+        useAuthStore.getState().expireSession();
+      }
       throw err;
     })
     .finally(() => {

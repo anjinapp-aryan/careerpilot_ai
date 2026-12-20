@@ -39,7 +39,9 @@ class AuditServiceTest {
     @Test
     void enabledWritesActionAndActorFields() {
         HttpServletRequest req = mock(HttpServletRequest.class);
+        // Phase 1: a client-supplied X-Forwarded-For must NOT be trusted; the peer address is recorded.
         when(req.getHeader("X-Forwarded-For")).thenReturn("9.9.9.9");
+        when(req.getRemoteAddr()).thenReturn("203.0.113.7");
         when(req.getHeader("User-Agent")).thenReturn("test-agent");
 
         service(true).log(orgId, userId, "a@b.com", "LOGIN_SUCCESS", "User", userId.toString(), req, Map.of("k", "v"));
@@ -49,7 +51,7 @@ class AuditServiceTest {
         AuditLog saved = captor.getValue();
         assertThat(saved.getAction()).isEqualTo("LOGIN_SUCCESS");
         assertThat(saved.getActorEmail()).isEqualTo("a@b.com");
-        assertThat(saved.getIp()).isEqualTo("9.9.9.9");
+        assertThat(saved.getIp()).isEqualTo("203.0.113.7");
         assertThat(saved.getUserAgent()).isEqualTo("test-agent");
         assertThat(saved.getMetadata()).contains("\"k\":\"v\"");
     }

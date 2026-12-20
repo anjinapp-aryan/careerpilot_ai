@@ -136,6 +136,7 @@ public class SecurityConfig {
         cfg.setAllowedOrigins(origins); // exact origins only — no wildcards, no patterns
         cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         cfg.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept"));
+        cfg.setExposedHeaders(List.of("Retry-After")); // lets the web client honour 429 back-off
         cfg.setAllowCredentials(true);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", cfg);

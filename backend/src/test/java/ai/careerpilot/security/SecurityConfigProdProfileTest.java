@@ -40,7 +40,7 @@ class SecurityConfigProdProfileTest {
     @Import(SecurityConfig.class)
     static class Cfg {
         @Bean JwtAuthFilter jwtAuthFilter() { return new JwtAuthFilter(Mockito.mock(JwtService.class)); }
-        @Bean RateLimitFilter rateLimitFilter() { return new RateLimitFilter(false, 10, 120); }
+        @Bean RateLimitFilter rateLimitFilter() { return new RateLimitFilter(Mockito.mock(ai.careerpilot.security.ratelimit.RateLimitService.class), Mockito.mock(ai.careerpilot.security.ratelimit.ClientIpResolver.class)); }
         @Bean RestAuthenticationEntryPoint entryPoint() { return new RestAuthenticationEntryPoint(); }
         @Bean Probe probe() { return new Probe(); }
     }

@@ -29,7 +29,7 @@ class AuthRegistrationRoleTest {
     private final SubscriptionRepository subs = mock(SubscriptionRepository.class);
     private final PasswordEncoder encoder = mock(PasswordEncoder.class);
     private final JwtService jwt = mock(JwtService.class);
-    private final AuthService service = new AuthService(users, orgs, subs, encoder, jwt, 60L);
+    private final AuthService service = new AuthService(users, orgs, subs, encoder, jwt, mock(RefreshTokenService.class), 60L);
 
     @Test
     void registrationCreatesUserRoleNeverOwnerOrAdmin() {

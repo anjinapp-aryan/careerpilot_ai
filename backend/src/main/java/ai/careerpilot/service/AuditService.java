@@ -29,9 +29,19 @@ public class AuditService {
     private final boolean enabled;
     private final ObjectMapper mapper = new ObjectMapper();
 
-    public AuditService(AuditLogRepository repo, @Value("${security.audit.enabled:false}") boolean enabled) {
+    private final ai.careerpilot.security.ratelimit.ClientIpResolver ipResolver;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AuditService(AuditLogRepository repo, @Value("${security.audit.enabled:false}") boolean enabled,
+                        ai.careerpilot.security.ratelimit.ClientIpResolver ipResolver) {
         this.repo = repo;
         this.enabled = enabled;
+        this.ipResolver = ipResolver;
+    }
+
+    /** Test/legacy constructor: without a resolver only the socket peer address is recorded (never a client-supplied header). */
+    public AuditService(AuditLogRepository repo, boolean enabled) {
+        this(repo, enabled, null);
     }
 
     public boolean isEnabled() {
@@ -58,11 +68,8 @@ public class AuditService {
         }
     }
 
-    private static String clientIp(HttpServletRequest request) {
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            return xff.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
+    private String clientIp(HttpServletRequest request) {
+        // Trusted-proxy aware: X-Forwarded-For is only honoured when the peer is a configured trusted proxy.
+        return ipResolver != null ? ipResolver.resolve(request) : request.getRemoteAddr();
     }
 }

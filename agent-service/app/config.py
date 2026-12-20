@@ -14,6 +14,14 @@ class Settings(BaseSettings):
     ai_model: str = "gemini-2.5-flash"  # free-tier eligible; pro = 429 limit:0 on free keys
     log_level: str = "INFO"
 
+    # Service-to-service auth (see app/security.py). The backend sends this value in
+    # the X-Internal-Auth header. Startup is refused when it is shorter than 32 chars
+    # unless AGENT_SERVICE_AUTH_DISABLED=true (local dev ONLY - never in production).
+    agent_service_token: str = ""
+    agent_service_auth_disabled: bool = False
+    # Interactive /docs, /redoc and /openapi.json are off unless explicitly enabled.
+    agent_service_docs_enabled: bool = False
+
     # Comma-separated exact origins — no wildcards. Set to your Vercel URL(s).
     cors_allowed_origins: str = "http://localhost:5173"
 

@@ -33,6 +33,8 @@ from __future__ import annotations
 import time
 
 import pytest
+import os
+
 from fastapi.testclient import TestClient
 
 from app import main as main_module
@@ -81,7 +83,7 @@ class _FakeGraph:
 
 @pytest.fixture
 def client():
-    return TestClient(app)
+    return TestClient(app, headers={"X-Internal-Auth": os.environ["AGENT_SERVICE_TOKEN"]})
 
 
 def _patch_graph(monkeypatch, fake_graph):

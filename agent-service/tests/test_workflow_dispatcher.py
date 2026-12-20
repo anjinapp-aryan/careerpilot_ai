@@ -15,6 +15,8 @@ Run with:
 from __future__ import annotations
 
 import pytest
+import os
+
 from fastapi.testclient import TestClient
 
 from app.dispatcher.registry import (
@@ -81,7 +83,7 @@ def _echo_workflow():
 
 
 def test_dispatch_run_returns_404_for_an_unregistered_workflow_id():
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-Internal-Auth": os.environ["AGENT_SERVICE_TOKEN"]})
 
     response = client.post("/workflows/NOT_REGISTERED/runs", json={"mission_id": "m1", "user_id": "u1"})
 
@@ -89,7 +91,7 @@ def test_dispatch_run_returns_404_for_an_unregistered_workflow_id():
 
 
 def test_dispatch_run_succeeds_for_a_registered_workflow(_echo_workflow):
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-Internal-Auth": os.environ["AGENT_SERVICE_TOKEN"]})
 
     response = client.post("/workflows/ECHO_TEST_V1/runs", json={
         "mission_id": "m1", "user_id": "u1", "execution_id": "exec-1", "correlation_id": "corr-1",
@@ -108,7 +110,7 @@ def test_dispatch_run_succeeds_for_a_registered_workflow(_echo_workflow):
 
 
 def test_dispatch_run_generates_ids_when_the_caller_omits_them(_echo_workflow):
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-Internal-Auth": os.environ["AGENT_SERVICE_TOKEN"]})
 
     response = client.post("/workflows/ECHO_TEST_V1/runs", json={"mission_id": "m1", "user_id": "u1"})
 
@@ -129,7 +131,7 @@ def test_dispatch_run_degrades_to_structured_error_never_a_500():
         state_mapper=lambda req, eid, cid: {}, output_mapper=lambda s: {},
     ))
 
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-Internal-Auth": os.environ["AGENT_SERVICE_TOKEN"]})
     response = client.post("/workflows/RAISING_TEST_V1/runs", json={"mission_id": "m1", "user_id": "u1"})
 
     assert response.status_code == 200
@@ -139,7 +141,7 @@ def test_dispatch_run_degrades_to_structured_error_never_a_500():
 
 
 def test_list_registered_workflows_includes_skill_gap():
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-Internal-Auth": os.environ["AGENT_SERVICE_TOKEN"]})
 
     response = client.get("/workflows")
 
@@ -183,7 +185,7 @@ def test_skill_gap_runs_end_to_end_through_the_generic_dispatcher(monkeypatch: p
     })
     monkeypatch.setattr(agent_support_module, "get_workflow_ai_gateway", lambda: fake)
 
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-Internal-Auth": os.environ["AGENT_SERVICE_TOKEN"]})
     response = client.post("/workflows/SKILL_GAP_INTELLIGENCE_V1/runs", json={
         "mission_id": "m1", "user_id": "u1", "execution_id": "exec-generic-1", "correlation_id": "corr-1",
         "inputs": {
@@ -206,13 +208,13 @@ def test_skill_gap_runs_end_to_end_through_the_generic_dispatcher(monkeypatch: p
 # ---------------------------------------------------------------------------
 
 def test_existing_runs_endpoint_still_exists():
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-Internal-Auth": os.environ["AGENT_SERVICE_TOKEN"]})
     # Missing required fields -> 422, not 404 — proves the route itself is still registered.
     response = client.post("/runs", json={})
     assert response.status_code == 422
 
 
 def test_existing_skill_gap_endpoint_still_exists():
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-Internal-Auth": os.environ["AGENT_SERVICE_TOKEN"]})
     response = client.post("/skill-gap/runs", json={})
     assert response.status_code == 422

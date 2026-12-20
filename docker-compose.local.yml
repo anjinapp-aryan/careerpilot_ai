@@ -7,17 +7,19 @@
 # docker-compose.yml when it was hardened for the Oracle Cloud VM deploy
 # (SPRING_PROFILES_ACTIVE=prod, and no host ports for redis/minio).
 #
-# Note: agent-service does NOT need a ports: entry here — docker-compose.yml
-# already publishes it loopback-only (127.0.0.1:8088:8088, for the VM's Nginx
-# reverse proxy), which is equally usable from the host for local dev. Adding
-# a second "8088:8088" publish here used to collide with that existing bind
-# (0.0.0.0:8088 and 127.0.0.1:8088 for the same container port fight over the
-# socket) and made `docker compose up` flaky/order-dependent — don't re-add it.
+# agent-service: the base file publishes NO host port (only the backend may call it,
+# and every route except /health needs AGENT_SERVICE_TOKEN). The loopback publish
+# below is for local debugging only, e.g. `curl -H "X-Internal-Auth: $AGENT_SERVICE_TOKEN"
+# http://127.0.0.1:8088/metrics`. For throwaway dev you may set
+# AGENT_SERVICE_AUTH_DISABLED=true in your local .env (never on the VM).
 #
 # On the VM: don't copy this file over, and don't pass the -f flag above —
 # docker-compose.yml alone gives you the hardened production behavior.
 
 services:
+  agent-service:
+    ports:
+      - "127.0.0.1:8088:8088"
   redis:
     ports:
       - "6379:6379"

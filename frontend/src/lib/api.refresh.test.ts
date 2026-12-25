@@ -26,6 +26,7 @@ function mockServer(handler: Handler) {
 }
 
 beforeEach(() => {
+  localStorage.removeItem('careerpilot-auth');
   useAuthStore.setState({ token: 'old-access', refreshToken: 'old-refresh', user, sessionExpired: false });
 });
 
@@ -151,5 +152,48 @@ describe('refreshAccessToken / signOut', () => {
     signOut();
     expect(useAuthStore.getState().token).toBeNull();
     await new Promise((r) => setTimeout(r, 10));   // no unhandled rejection
+  });
+});
+
+describe('multi-tab refresh safety', () => {
+  const persist = (state: object | null) => {
+    if (state === null) localStorage.removeItem('careerpilot-auth');
+    else localStorage.setItem('careerpilot-auth', JSON.stringify({ state }));
+  };
+
+  it('adopts tokens rotated by another tab instead of sending the stale refresh token', async () => {
+    persist({ token: 'tabA-access', refreshToken: 'tabA-refresh', user });
+    const calls = mockServer(() => ({ status: 200 }));
+    const t = await refreshAccessToken();
+    expect(t).toBe('tabA-access');
+    expect(calls).toHaveLength(0);
+    expect(useAuthStore.getState().refreshToken).toBe('tabA-refresh');
+  });
+
+  it('mirrors a logout from another tab without calling the server', async () => {
+    persist({ token: null, refreshToken: null, user: null });
+    const calls = mockServer(() => ({ status: 200 }));
+    await expect(refreshAccessToken()).rejects.toThrow();
+    expect(calls).toHaveLength(0);
+    expect(useAuthStore.getState().token).toBeNull();
+  });
+
+  it('a refusal caused by another tab rotating first adopts the newer pair instead of expiring everyone', async () => {
+    persist({ token: 'old-access', refreshToken: 'old-refresh', user });
+    mockServer(() => {
+      persist({ token: 'tabA-access', refreshToken: 'tabA-refresh', user }); // other tab wins the race
+      return { status: 401 };
+    });
+    await expect(refreshAccessToken()).resolves.toBe('tabA-access');
+    expect(useAuthStore.getState().sessionExpired).toBe(false);
+    expect(useAuthStore.getState().token).toBe('tabA-access');
+  });
+
+  it('storage events sync the store across tabs', () => {
+    persist({ token: 'x-access', refreshToken: 'x-refresh', user });
+    window.dispatchEvent(new StorageEvent('storage', { key: 'careerpilot-auth', newValue: '{}' }));
+    expect(useAuthStore.getState().token).toBe('x-access');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'careerpilot-auth', newValue: null }));
+    expect(useAuthStore.getState().token).toBeNull();
   });
 });
